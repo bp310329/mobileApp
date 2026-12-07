@@ -47,4 +47,10 @@
     <string name="poi_search_recentered">" · recentered on a found POI"</string>
     <string name="poi_unnamed">(unnamed)</string>
     <string name="poi_details">%1$s · %2$s km</string>
+    <string name="poi_ai_selecting">AI is choosing the best %1$d…</string>
+    <string name="poi_ai_selected">AI (%1$s) picked %2$d of %3$d · spacing %4$s km · %5$d pairs closer</string>
+    <string name="poi_ai_skipped">AI selection skipped: no more than %1$d POIs found</string>
+    <string name="poi_ai_failed">AI selection failed: %1$s</string>
+    <string name="poi_ai_pick">★ AI pick #%1$d</string>
+    <string name="poi_ai_pick_reason">★ AI pick #%1$d · %2$s</string>
 </resources>

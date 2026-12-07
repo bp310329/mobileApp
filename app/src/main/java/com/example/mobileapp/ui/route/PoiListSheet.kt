@@ -19,13 +19,14 @@ import com.example.mobileapp.R
 import com.example.mobileapp.poi.Poi
 import com.example.mobileapp.poi.PoiClass
 import com.example.mobileapp.ui.route.RouteViewModel.PoiSearchState
+import com.example.mobileapp.ui.route.RouteViewModel.PoiSelectionState
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
  * Testing aid: shows the progress of the POI search and then the prepared POIs (class, name,
- * category, distance, description). Will be replaced once POIs are passed on to route planning.
+ * category, distance, description), marking the ones the AI picked. Will be replaced once POIs are passed on to route planning.
  */
 class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
 
@@ -40,7 +41,8 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.poiSearch.collect { state ->
-                    progress.isVisible = state is PoiSearchState.Searching
+                    progress.isVisible = state is PoiSearchState.Searching ||
+                        (state is PoiSearchState.Done && state.selection is PoiSelectionState.Selecting)
                     summary.text = when (state) {
                         PoiSearchState.Idle -> ""
                         is PoiSearchState.Searching -> if (state.stage == null) {
@@ -57,14 +59,20 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
                                 pois.size, params.targetCount, stage.number, requestCount,
                             ) + recenteredSuffix(recentered) + "\n" + getString(
                                 R.string.poi_search_radii, km(params.minRadiusKm), km(params.maxRadiusKm),
-                            )
+                            ) + "\n" + selectionSummary(state.selection)
                         }
                         is PoiSearchState.Failed -> getString(R.string.route_poi_query_failed, state.message)
                     }
                     adapter.submitList(
                         if (state is PoiSearchState.Done) {
+                            val selection = (state.selection as? PoiSelectionState.Selected)?.selection
                             state.result.pois.map {
-                                PoiRow(it, it.distanceKmTo(state.originLatitude, state.originLongitude))
+                                PoiRow(
+                                    poi = it,
+                                    distanceKm = it.distanceKmTo(state.originLatitude, state.originLongitude),
+                                    aiRank = selection?.rankOf(it),
+                                    aiReason = selection?.reasons?.get(it.id),
+                                )
                             }
                         } else {
                             emptyList()
@@ -75,12 +83,25 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         }
     }
 
+    private fun selectionSummary(selection: PoiSelectionState) = when (selection) {
+        is PoiSelectionState.Selecting -> getString(R.string.poi_ai_selecting, selection.count)
+        is PoiSelectionState.Selected -> with(selection.selection) {
+            getString(
+                R.string.poi_ai_selected,
+                model, pois.size, requestedCount, km(minDistanceKm), closePairCount,
+            )
+        }
+        is PoiSelectionState.Skipped -> getString(R.string.poi_ai_skipped, selection.count)
+        is PoiSelectionState.Failed -> getString(R.string.poi_ai_failed, selection.message)
+    }
+
     private fun recenteredSuffix(recentered: Boolean) =
         if (recentered) getString(R.string.poi_search_recentered) else ""
 
     private fun km(value: Double) = String.format(Locale.getDefault(), "%.1f", value)
 
-    private data class PoiRow(val poi: Poi, val distanceKm: Double)
+    /** [aiRank] is the 1-based position among the AI's picks, `null` when not picked. */
+    private data class PoiRow(val poi: Poi, val distanceKm: Double, val aiRank: Int?, val aiReason: String?)
 
     private inner class PoiAdapter : ListAdapter<PoiRow, PoiAdapter.ViewHolder>(Diff) {
 
@@ -93,6 +114,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             private val poiClass: TextView = view.findViewById(R.id.poiClass)
             private val name: TextView = view.findViewById(R.id.poiName)
+            private val aiPick: TextView = view.findViewById(R.id.poiAiPick)
             private val details: TextView = view.findViewById(R.id.poiDetails)
             private val description: TextView = view.findViewById(R.id.poiDescription)
 
@@ -103,6 +125,12 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
                     ContextCompat.getColor(itemView.context, classColor(poi.poiClass))
                 )
                 name.text = poi.name ?: getString(R.string.poi_unnamed)
+                aiPick.isVisible = row.aiRank != null
+                aiPick.text = when {
+                    row.aiRank == null -> null
+                    row.aiReason.isNullOrBlank() -> getString(R.string.poi_ai_pick, row.aiRank)
+                    else -> getString(R.string.poi_ai_pick_reason, row.aiRank, row.aiReason)
+                }
                 details.text = getString(R.string.poi_details, poi.category, km(row.distanceKm))
                 description.text = poi.description
                 description.isVisible = !poi.description.isNullOrBlank()
