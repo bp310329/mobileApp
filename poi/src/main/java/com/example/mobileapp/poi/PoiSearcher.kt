@@ -3,7 +3,7 @@ package com.example.mobileapp.poi
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-/** Something that can query POIs in a ring around a point; [OverpassPoiSource] in production. */
+/** Something that can query POIs in a ring around a point; [QleverPoiSource] in production ([OverpassPoiSource] is the older alternative). */
 interface PoiSource {
     suspend fun findPois(
         latitude: Double,
@@ -24,7 +24,7 @@ interface PoiSource {
  *   start when the search was [recentered].
  * @property recentered the ring was moved to an already found POI during the search.
  * @property isComplete `true` when [PoiSearchParams.targetCount] POIs were found.
- * @property requestCount number of Overpass queries made.
+ * @property requestCount number of POI queries made.
  */
 data class PoiSearchResult(
     val pois: List<Poi>,
@@ -55,7 +55,7 @@ class PoiSearcher(
     private val random: Random = Random.Default,
 ) {
 
-    /** Called before each Overpass query, e.g. to show progress. */
+    /** Called before each POI query, e.g. to show progress. */
     fun interface ProgressListener {
         fun onProgress(stage: PoiSearchStage, recentered: Boolean)
     }

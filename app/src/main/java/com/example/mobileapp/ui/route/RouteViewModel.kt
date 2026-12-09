@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mobileapp.BuildConfig
 import com.example.mobileapp.poi.GeminiPoiSelector
-import com.example.mobileapp.poi.OverpassPoiSource
+import com.example.mobileapp.poi.QleverPoiSource
 import com.example.mobileapp.poi.PlannedRoute
 import com.example.mobileapp.poi.Poi
 import com.example.mobileapp.poi.PoiQueryException
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Activity-scoped route generation state. Survives rotation, so a running POI search (which can
- * take a while on the public Overpass server) isn't restarted.
+ * take a few seconds) isn't restarted.
  *
  * Step 1 prepares candidate POIs, step 2 lets the AI pick the best of them, step 3 chooses the
  * route's stops among those (straight-line loop of about the requested length). Next: real routing.
@@ -59,7 +59,7 @@ class RouteViewModel : ViewModel() {
         data class Failed(val message: String?) : PoiSelectionState
     }
 
-    private val searcher = PoiSearcher(OverpassPoiSource())
+    private val searcher = PoiSearcher(QleverPoiSource())
     private val selector = GeminiPoiSelector(BuildConfig.GEMINI_API_KEY, BuildConfig.GEMINI_MODEL)
     private val planner = RoutePlanner()
 
