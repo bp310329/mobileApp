@@ -88,7 +88,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         is PoiSelectionState.Selected -> with(selection.selection) {
             getString(
                 R.string.poi_ai_selected,
-                model, pois.size, requestedCount, km(minDistanceKm), closePairCount,
+                model, pois.size, requestedCount, km(minDistanceKm), closePairCount, (elapsedMs / 1000).toInt(),
             )
         }
         is PoiSelectionState.Skipped -> getString(R.string.poi_ai_skipped, selection.count)

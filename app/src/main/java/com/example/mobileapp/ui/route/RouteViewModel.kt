@@ -82,7 +82,7 @@ class RouteViewModel : ViewModel() {
             } else {
                 try {
                     val selection = selector.select(result.pois, count, params.minPoiSpacingKm, latitude, longitude)
-                    Log.d(TAG, "AI (${selection.model}) picked ${selection.pois.size}/$count, " +
+                    Log.d(TAG, "AI (${selection.model}, ${selection.elapsedMs} ms) picked ${selection.pois.size}/$count, " +
                         "${selection.closePairCount} pairs closer than ${params.minPoiSpacingKm} km")
                     PoiSelectionState.Selected(selection)
                 } catch (e: PoiSelectionException) {

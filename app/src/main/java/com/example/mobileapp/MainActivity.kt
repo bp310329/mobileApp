@@ -25,6 +25,7 @@ import com.example.mobileapp.bluetooth.BluetoothAccess
 import com.example.mobileapp.bluetooth.BluetoothConnectionManager
 import com.example.mobileapp.map.AppMapView
 import com.example.mobileapp.map.LocationProvider
+import com.example.mobileapp.map.MapPin
 import com.example.mobileapp.map.toUserLocation
 import com.example.mobileapp.poi.PoiSearchResult
 import com.example.mobileapp.ui.bluetooth.BluetoothDevicesSheet
@@ -157,7 +158,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Pins every found POI on the map once the search finishes; clears them for a new search.
+     * Pins every found POI on the map once the search finishes, highlighting the AI's picks once
+     * they arrive; clears them for a new search.
      * [poiListButton] is shown whenever there is a search to look at, so a closed list can be reopened.
      */
     private fun observePoiSearch(poiListButton: View) {
@@ -171,8 +173,12 @@ class MainActivity : AppCompatActivity() {
                             // Fit the camera only for a fresh result, not when re-collecting it.
                             val isNew = state.result !== shownResult
                             shownResult = state.result
+                            val picked = (state.selection as? RouteViewModel.PoiSelectionState.Selected)
+                                ?.selection?.pois.orEmpty().mapTo(HashSet()) { it.id }
                             mapView.showPins(
-                                state.result.pois.map { LatLng(it.latitude, it.longitude) },
+                                state.result.pois.map {
+                                    MapPin(LatLng(it.latitude, it.longitude), highlighted = it.id in picked)
+                                },
                                 fitCamera = isNew,
                             )
                         }

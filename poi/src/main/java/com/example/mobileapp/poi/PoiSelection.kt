@@ -12,6 +12,7 @@ class PoiSelectionException(message: String, cause: Throwable? = null) : IOExcep
  *   returned fewer valid picks.
  * @property reasons the model's short justification, by [Poi.id].
  * @property minDistanceKm the spacing the model was asked to keep between picks.
+ * @property elapsedMs how long the model took to answer.
  * @property closePairCount how many pairs of picks are closer than [minDistanceKm]; the spacing is
  *   only a soft rule for the model, so this shows how well it was followed.
  */
@@ -21,6 +22,7 @@ data class PoiSelection(
     val requestedCount: Int,
     val minDistanceKm: Double,
     val model: String,
+    val elapsedMs: Long,
 ) {
     val closePairCount: Int = countClosePairs(pois, minDistanceKm)
 

@@ -43,6 +43,7 @@ import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
@@ -86,7 +87,7 @@ class AppMapView @JvmOverloads constructor(
     /** Latest fix, kept so a position that arrives before the style loads isn't lost. */
     private var lastLocation: Location? = null
     /** Pins currently requested by the host; re-applied when the style (re)loads. */
-    private var pins: List<LatLng> = emptyList()
+    private var pins: List<MapPin> = emptyList()
 
     private val memoryCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
@@ -250,25 +251,28 @@ class AppMapView @JvmOverloads constructor(
     }
 
     /**
-     * Shows a plain (label-less) pin at each of [points], replacing previously shown pins.
-     * An empty list removes all pins. Safe to call before the map/style has loaded.
+     * Shows a (label-less) pin for each of [pins], replacing previously shown pins; highlighted
+     * pins are drawn larger, in gold, above the plain ones. An empty list removes all pins.
+     * Safe to call before the map/style has loaded.
      *
      * @param fitCamera when `true` (and there are pins), stops following the user and moves the
      *   camera so that all pins and the user's position are visible. [followUser] resumes following.
      */
-    fun showPins(points: List<LatLng>, fitCamera: Boolean = false) {
-        pins = points
+    fun showPins(pins: List<MapPin>, fitCamera: Boolean = false) {
+        this.pins = pins
         style?.let(::applyPins)
-        if (fitCamera && points.isNotEmpty()) fitCameraTo(points)
+        if (fitCamera && pins.isNotEmpty()) fitCameraTo(pins.map { it.position })
     }
 
     private fun applyPins(style: Style) {
-        if (style.getImage(PIN_IMAGE_ID) == null) {
-            val drawable = checkNotNull(ContextCompat.getDrawable(context, R.drawable.map_pin))
-            style.addImage(PIN_IMAGE_ID, drawable.toBitmap())
-        }
+        addImageIfMissing(style, PIN_IMAGE_ID, R.drawable.map_pin)
+        addImageIfMissing(style, PIN_HIGHLIGHTED_IMAGE_ID, R.drawable.map_pin_highlighted)
         val features = FeatureCollection.fromFeatures(
-            pins.map { Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)) }
+            pins.map { pin ->
+                Feature.fromGeometry(Point.fromLngLat(pin.position.longitude, pin.position.latitude)).apply {
+                    addBooleanProperty(PIN_HIGHLIGHTED_PROPERTY, pin.highlighted)
+                }
+            }
         )
         val source = style.getSourceAs<GeoJsonSource>(PIN_SOURCE_ID)
         if (source != null) {
@@ -276,14 +280,30 @@ class AppMapView @JvmOverloads constructor(
             return
         }
         style.addSource(GeoJsonSource(PIN_SOURCE_ID, features))
+        val highlighted = Expression.toBool(Expression.get(PIN_HIGHLIGHTED_PROPERTY))
         style.addLayer(
             SymbolLayer(PIN_LAYER_ID, PIN_SOURCE_ID).withProperties(
-                PropertyFactory.iconImage(PIN_IMAGE_ID),
+                PropertyFactory.iconImage(
+                    Expression.switchCase(
+                        highlighted, Expression.literal(PIN_HIGHLIGHTED_IMAGE_ID),
+                        Expression.literal(PIN_IMAGE_ID),
+                    )
+                ),
+                // Higher keys are drawn on top, so highlighted pins aren't covered by plain ones.
+                PropertyFactory.symbolSortKey(
+                    Expression.switchCase(highlighted, Expression.literal(1f), Expression.literal(0f))
+                ),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
             )
         )
+    }
+
+    private fun addImageIfMissing(style: Style, id: String, drawableRes: Int) {
+        if (style.getImage(id) != null) return
+        val drawable = checkNotNull(ContextCompat.getDrawable(context, drawableRes))
+        style.addImage(id, drawable.toBitmap())
     }
 
     private fun fitCameraTo(points: List<LatLng>) {
@@ -385,6 +405,8 @@ class AppMapView @JvmOverloads constructor(
         const val COPYRIGHT_BACKGROUND_COLOR = 0xB3FFFFFF.toInt()
 
         const val PIN_IMAGE_ID = "app-pin"
+        const val PIN_HIGHLIGHTED_IMAGE_ID = "app-pin-highlighted"
+        const val PIN_HIGHLIGHTED_PROPERTY = "highlighted"
         const val PIN_SOURCE_ID = "app-pins"
         const val PIN_LAYER_ID = "app-pins-layer"
         /** Margin around the pins when the camera is fitted to them; also clears the pin icon height. */

@@ -8,6 +8,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
 import kotlin.math.cos
@@ -44,6 +45,7 @@ class GeminiPoiSelector(
         val prompt = buildPrompt(candidates, count, minDistanceKm, originLatitude, originLongitude)
         val request = buildRequest(prompt)
 
+        val startedAt = System.currentTimeMillis()
         val picks = parsePicks(postWithRetries(request.toString()))
             .filter { it.number in 1..candidates.size }
             .distinctBy { it.number }
@@ -56,6 +58,7 @@ class GeminiPoiSelector(
             requestedCount = count,
             minDistanceKm = minDistanceKm,
             model = model,
+            elapsedMs = System.currentTimeMillis() - startedAt,
         )
     }
 
@@ -100,9 +103,12 @@ class GeminiPoiSelector(
                 429, 500, 503, 504 -> ServerBusyException(message)
                 else -> PoiSelectionException(message)
             }
+        } catch (e: SocketTimeoutException) {
+            // The model usually still finishes (and shows up in AI Studio); the answer is just lost.
+            throw PoiSelectionException("Gemini didn't answer within ${READ_TIMEOUT_MS / 1000} s", e)
         } catch (e: IOException) {
             if (e is PoiSelectionException || e is ServerBusyException) throw e
-            throw PoiSelectionException("Gemini API request failed", e)
+            throw PoiSelectionException("Gemini API request failed: ${e.javaClass.simpleName} ${e.message.orEmpty()}", e)
         } finally {
             connection.disconnect()
         }
@@ -115,8 +121,16 @@ class GeminiPoiSelector(
         const val DEFAULT_MODEL = "gemini-flash-latest"
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         private const val CONNECT_TIMEOUT_MS = 15_000
-        /** Thinking models can take a while on ~100 candidates. */
-        private const val READ_TIMEOUT_MS = 120_000
+        /**
+         * Time to wait for the whole answer: the server sends nothing until the model has finished
+         * thinking, so this must cover the thinking time as well (see [THINKING_BUDGET]).
+         */
+        private const val READ_TIMEOUT_MS = 180_000
+        /**
+         * Upper limit on the model's thinking tokens. Without it, a thinking model may reason about
+         * candidate distances for minutes. Gemini 3 models still accept `thinkingBudget`.
+         */
+        private const val THINKING_BUDGET = 2048
         private val RETRY_DELAYS_MS = longArrayOf(5_000, 15_000)
         private const val MAX_DESCRIPTION_LENGTH = 300
 
@@ -155,7 +169,8 @@ class GeminiPoiSelector(
             ))
             .put("generationConfig", JSONObject()
                 .put("responseMimeType", "application/json")
-                .put("responseSchema", responseSchema()))
+                .put("responseSchema", responseSchema())
+                .put("thinkingConfig", JSONObject().put("thinkingBudget", THINKING_BUDGET)))
 
         fun buildPrompt(
             candidates: List<Poi>,

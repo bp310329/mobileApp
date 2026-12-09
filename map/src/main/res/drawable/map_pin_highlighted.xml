@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Highlighted map pin (gold, with a star), larger than map_pin; tip at the bottom centre. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="46dp"
+    android:viewportWidth="28"
+    android:viewportHeight="36">
+    <path
+        android:fillColor="#FFB300"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M14,35 C14,35 2,21.5 2,13 A12,12 0 0,1 26,13 C26,21.5 14,35 14,35 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,6.5 L15.53,10.9 L20.18,10.99 L16.47,13.8 L17.82,18.26 L14,15.6 L10.18,18.26 L11.53,13.8 L7.82,10.99 L12.47,10.9 Z" />
+</vector>
