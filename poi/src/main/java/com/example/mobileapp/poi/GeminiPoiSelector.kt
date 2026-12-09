@@ -190,6 +190,7 @@ class GeminiPoiSelector(
                 |1. Attractiveness: how worthwhile the place is to visit. A castle, museum, waterfall or notable viewpoint beats a wayside cross, a boundary stone or a small village.
                 |2. Meaningfulness: historical, cultural or natural significance. "notable": true means the place has a Wikipedia or Wikidata entry. "class" is a rough pre-ranking from A (main attraction) to D (filler point). Use your own knowledge of the places too.
                 |3. Description: prefer places that have a name and an informative description. Pick unnamed places without a description only when nothing better is left.
+                |4. Terrain coverage: try not to choose attraction with large terrain coverage, such as national parks, reserves or forests. Smaller places like parks or bigger man-made structures are fine.
                 |
                 |Spacing: the chosen POIs should be at least about $spacing km apart from each other. "x" and "y" are the POI's position in km east and north of the start point, so the distance between two POIs is sqrt((x1 - x2)^2 + (y1 - y2)^2). When two good POIs are closer than $spacing km, choose only the better one, unless taking both is the only way to reach $count POIs.
                 |

@@ -34,6 +34,18 @@ class QleverPoiSourceTest {
         val q = query(PoiSearchStage.LOCAL, inner = 0, limit = null)
         assertTrue(q, q.contains("FILTER (?d <= 10800)"))
         assertFalse(q, q.contains("LIMIT"))
+        assertFalse(q, q.contains("sfWithin"))
+    }
+
+    @Test
+    fun queryRestrictsCentroidsToRegionBeforeLimit() {
+        val q = QleverPoiSource.buildQuery(
+            49.75, 18.63, PoiSearchStage.MAIN_AND_NATURE.rules, 25_000, 0, 150,
+            regionRelationId = QleverPoiSource.POLAND_RELATION_ID,
+        )
+        assertTrue(q, q.contains("<https://www.openstreetmap.org/relation/49715> geo:hasGeometry/geo:asWKT ?region ."))
+        val within = q.indexOf("FILTER (geof:sfWithin(?center, ?region))")
+        assertTrue(q, within >= 0 && within < q.indexOf("ORDER BY RAND() LIMIT 150"))
     }
 
     @Test
@@ -48,6 +60,14 @@ class QleverPoiSourceTest {
     @Test
     fun dumpStageQueries() {
         val dir = File("build/qlever-queries").apply { mkdirs() }
-        PoiSearchStage.entries.forEach { File(dir, "stage${it.number}.rq").writeText(query(it)) }
+        PoiSearchStage.entries.forEach {
+            File(dir, "stage${it.number}.rq").writeText(query(it))
+            // Near the Polish–Czech border, restricted to Poland.
+            File(dir, "stage${it.number}-pl.rq").writeText(
+                QleverPoiSource.buildQuery(
+                    49.75, 18.63, it.rules, 25_000, 10_000, 150, QleverPoiSource.POLAND_RELATION_ID,
+                )
+            )
+        }
     }
 }

@@ -23,10 +23,15 @@ import java.util.Locale
  * a nature reserve) counts where its center is. When limited, a random sample of the matching
  * elements is returned (`ORDER BY RAND()`), so nodes, ways and relations are all represented.
  *
+ * Only elements whose centroid lies within the [regionRelationId] area (Poland by default) are
+ * returned; the check runs on the server, before the limit, so the limit counts only those.
+ *
  * @param endpoint QLever SPARQL endpoint for the OSM planet dataset.
+ * @param regionRelationId OSM relation whose area POIs must lie in; `null` = anywhere.
  */
 class QleverPoiSource(
     private val endpoint: String = DEFAULT_ENDPOINT,
+    private val regionRelationId: Long? = POLAND_RELATION_ID,
 ) : PoiSource {
 
     /**
@@ -43,7 +48,7 @@ class QleverPoiSource(
         innerRadiusMeters: Int,
         limit: Int?,
     ): PoiBatch {
-        val query = buildQuery(latitude, longitude, rules, outerRadiusMeters, innerRadiusMeters, limit)
+        val query = buildQuery(latitude, longitude, rules, outerRadiusMeters, innerRadiusMeters, limit, regionRelationId)
         var attempt = 0
         while (true) {
             try {
@@ -101,6 +106,8 @@ class QleverPoiSource(
 
     companion object {
         const val DEFAULT_ENDPOINT = "https://qlever.dev/api/osm-planet"
+        /** OSM relation of Poland's national border (admin_level 2). */
+        const val POLAND_RELATION_ID = 49715L
         private const val USER_AGENT = "MobileApp-RoutePlanner/1.0 (Android)"
         private const val CONNECT_TIMEOUT_MS = 15_000
         /** Cold queries over large rings took up to ~15 s in tests; cached ones well under 1 s. */
@@ -113,7 +120,8 @@ class QleverPoiSource(
         /**
          * SPARQL for elements matching [rules], returning one row per tag of each element plus its
          * centroid (`?center`). The outer radius uses QLever's accelerated distance filter on the
-         * element's geometry; the ring itself is then checked on the centroid.
+         * element's geometry; the ring itself is then checked on the centroid. With
+         * [regionRelationId], the centroid must also lie within that relation's area.
          */
         fun buildQuery(
             latitude: Double,
@@ -122,6 +130,7 @@ class QleverPoiSource(
             outerRadiusMeters: Int,
             innerRadiusMeters: Int = 0,
             limit: Int? = null,
+            regionRelationId: Long? = null,
         ): String {
             require(rules.isNotEmpty()) { "No rules to query" }
             val point = String.format(Locale.ROOT, "\"POINT(%.6f %.6f)\"^^geo:wktLiteral", longitude, latitude)
@@ -157,6 +166,12 @@ class QleverPoiSource(
                 appendLine("      BIND (geof:centroid(?wkt) AS ?center)")
                 appendLine("      BIND (geof:metricDistance(?center, $point) AS ?d)")
                 appendLine("      FILTER ($ringFilter)")
+                if (regionRelationId != null) {
+                    // Precomputed containment (ogc:sfContains) isn't in this dataset; checking the
+                    // few centroids left after the distance filter against the polygon is cheap.
+                    appendLine("      <${ELEMENT_IRI}relation/$regionRelationId> geo:hasGeometry/geo:asWKT ?region .")
+                    appendLine("      FILTER (geof:sfWithin(?center, ?region))")
+                }
                 append("    }")
                 if (limit != null) append(" ORDER BY RAND() LIMIT $limit")
                 appendLine()
