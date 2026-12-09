@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,7 +30,8 @@ import kotlinx.coroutines.withContext
  * take a few seconds) isn't restarted.
  *
  * Step 1 prepares candidate POIs, step 2 lets the AI pick the best of them, step 3 chooses the
- * route's stops among those (straight-line loop of about the requested length). Next: real routing.
+ * route's stops among those (straight-line loop of about the requested length), plus alternative
+ * routes the user can switch between. Next: real routing.
  */
 class RouteViewModel : ViewModel() {
 
@@ -38,16 +40,20 @@ class RouteViewModel : ViewModel() {
         data class Searching(val params: PoiSearchParams, val stage: PoiSearchStage?, val recentered: Boolean) :
             PoiSearchState
         /**
-         * The search finished; [selection] tracks the AI pick that follows it, and [route] is the
-         * planned loop once the pick is over (`null` before that).
+         * The search finished; [selection] tracks the AI pick that follows it. [routes] are the
+         * planned loops once the pick is over (empty before that), best first; [route] is the one
+         * the user chose ([selectedRoute]).
          */
         data class Done(
             val result: PoiSearchResult,
             val originLatitude: Double,
             val originLongitude: Double,
             val selection: PoiSelectionState,
-            val route: PlannedRoute? = null,
-        ) : PoiSearchState
+            val routes: List<PlannedRoute> = emptyList(),
+            val selectedRoute: Int = 0,
+        ) : PoiSearchState {
+            val route: PlannedRoute? get() = routes.getOrNull(selectedRoute)
+        }
         data class Failed(val message: String?) : PoiSearchState
     }
 
@@ -106,12 +112,21 @@ class RouteViewModel : ViewModel() {
             // The route visits the AI's picks (best first); without them, all found POIs (best class first).
             val ranked: List<Poi> = (selection as? PoiSelectionState.Selected)?.selection?.pois ?: result.pois
             if (ranked.isEmpty()) return@launch
-            val route = withContext(Dispatchers.Default) {
-                planner.plan(latitude, longitude, ranked, settings.poiCount, settings.lengthKm.toDouble())
+            val routes = withContext(Dispatchers.Default) {
+                planner.planRoutes(latitude, longitude, ranked, settings.poiCount, settings.lengthKm.toDouble())
             }
-            Log.d(TAG, "Route: ${route.stops.size} stops, straight ${route.straightLengthKm} km, " +
-                "road ≈ ${route.estimatedRoadKm} km, target ${route.targetRoadKm} km")
-            _poiSearch.value = done.copy(selection = selection, route = route)
+            routes.forEachIndexed { i, route ->
+                Log.d(TAG, "Route ${i + 1}/${routes.size}: ${route.stops.size} stops, straight ${route.straightLengthKm} km, " +
+                    "road ≈ ${route.estimatedRoadKm} km, target ${route.targetRoadKm} km")
+            }
+            _poiSearch.value = done.copy(selection = selection, routes = routes)
+        }
+    }
+
+    /** Makes the [index]-th planned route the current one. */
+    fun selectRoute(index: Int) {
+        _poiSearch.update { state ->
+            if (state is PoiSearchState.Done && index in state.routes.indices) state.copy(selectedRoute = index) else state
         }
     }
 

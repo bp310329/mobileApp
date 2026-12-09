@@ -92,4 +92,52 @@ class RoutePlannerTest {
         val route = RoutePlanner().plan(startLat, startLon, candidates, 5, targetRoadKm = 50.0)
         assertEquals(3, route.stops.size)
     }
+
+    @Test
+    fun singleStopOffersEveryCandidate() {
+        val candidates = randomCandidates(4, Random(11))
+        val routes = RoutePlanner(Random(1)).planRoutes(startLat, startLon, candidates, 1, targetRoadKm = 40.0)
+        assertEquals(4, routes.size)
+        assertEquals(candidates.map { it.id }.toSet(), routes.map { it.stops.single().id }.toSet())
+        // The first one is the planner's best choice.
+        val best = RoutePlanner(Random(1)).plan(startLat, startLon, candidates, 1, targetRoadKm = 40.0)
+        assertEquals(best.stops.single().id, routes.first().stops.single().id)
+    }
+
+    @Test
+    fun alternativesHaveProperLengthAndDifferentStops() {
+        val random = Random(21)
+        for (stopCount in listOf(2, 3, 5)) {
+            repeat(20) {
+                val candidates = randomCandidates(stopCount * 4, random)
+                val routes = RoutePlanner(Random(it)).planRoutes(startLat, startLon, candidates, stopCount, 60.0)
+                assertTrue(routes.size in 1..(1 + RoutePlanner.MAX_ALTERNATIVES))
+                routes.forEach { route -> assertEquals(stopCount, route.stops.size) }
+                routes.drop(1).forEach { route ->
+                    assertTrue("alternative off by ${route.lengthDeviation}", abs(route.lengthDeviation) <= 0.10)
+                }
+                for (i in routes.indices) for (j in 0 until i) {
+                    val shared = routes[i].stops.count { stop -> routes[j].stops.any { it.id == stop.id } }
+                    assertTrue("routes $j and $i share $shared of $stopCount stops", shared <= stopCount / 2)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun findsAlternativesWhenCandidatesAllowThem() {
+        // Two rings of 3 POIs each give a loop of the same length.
+        val ringA = List(3) { poi(it, 6.0, it * 120.0) }
+        val ringB = List(3) { poi(it + 3, 6.0, it * 120.0 + 60.0) }
+        val target = RoutePlanner().plan(startLat, startLon, ringA, 3, targetRoadKm = 50.0).estimatedRoadKm
+        val routes = RoutePlanner(Random(2)).planRoutes(startLat, startLon, ringA + ringB, 3, target)
+        assertTrue("expected an alternative, got ${routes.size}", routes.size >= 2)
+    }
+
+    @Test
+    fun noAlternativesWhenThereAreNoOtherCandidates() {
+        val candidates = randomCandidates(3, Random(5))
+        val routes = RoutePlanner().planRoutes(startLat, startLon, candidates, 3, targetRoadKm = 50.0)
+        assertEquals(1, routes.size)
+    }
 }

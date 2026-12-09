@@ -103,8 +103,8 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Planned route summary (stops, length); shown under the status bar once a route exists.
-         Tapping it opens the POI list sheet. -->
+    <!-- Planned route summary (stops, length) and route choice; shown under the status bar once a
+         route exists. Tapping it opens the POI list sheet. -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/routeInfoCard"
         android:layout_width="wrap_content"
@@ -118,17 +118,42 @@
         android:visibility="gone"
         app:cardElevation="4dp">
 
-        <TextView
-            android:id="@+id/routeInfoText"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:drawablePadding="12dp"
-            android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="10dp"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            app:drawableStartCompat="@drawable/ic_route"
-            app:drawableTint="@color/route_line" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/routeInfoText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:drawablePadding="12dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                app:drawableStartCompat="@drawable/ic_route"
+                app:drawableTint="@color/route_line" />
+
+            <!-- One chip per planned route; shown when there is more than one to choose from. -->
+            <HorizontalScrollView
+                android:id="@+id/routeChoiceScroll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="4dp"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/routeChoiceGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:selectionRequired="true"
+                    app:singleLine="true"
+                    app:singleSelection="true" />
+            </HorizontalScrollView>
+        </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 

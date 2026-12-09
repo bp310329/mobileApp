@@ -27,6 +27,7 @@ import com.example.mobileapp.map.AppMapView
 import com.example.mobileapp.map.LocationProvider
 import com.example.mobileapp.map.MapPin
 import com.example.mobileapp.map.toUserLocation
+import com.example.mobileapp.poi.PlannedRoute
 import com.example.mobileapp.poi.PoiSearchResult
 import com.example.mobileapp.ui.bluetooth.BluetoothDevicesSheet
 import com.example.mobileapp.ui.bluetooth.BluetoothViewModel
@@ -34,8 +35,11 @@ import com.example.mobileapp.ui.route.PoiListSheet
 import com.example.mobileapp.ui.route.RouteSettings
 import com.example.mobileapp.ui.route.RouteSettingsSheet
 import com.example.mobileapp.ui.route.RouteViewModel
+import com.example.mobileapp.ui.route.routeChoiceLabel
 import com.example.mobileapp.ui.route.routeSummary
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -121,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         val routeInfoCard = findViewById<View>(R.id.routeInfoCard)
         routeInfoCard.setOnClickListener { showPoiList() }
         observePoiSearch(poiListButton, routeInfoCard, findViewById(R.id.routeInfoText))
+        observeRouteChoices(findViewById(R.id.routeChoiceScroll), findViewById(R.id.routeChoiceGroup))
         if (BuildConfig.DEBUG) enableDebugLocationOverride()
     }
 
@@ -164,8 +169,8 @@ class MainActivity : AppCompatActivity() {
      * Pins every found POI on the map once the search finishes, highlighting the AI's picks once
      * they arrive; clears them for a new search.
      * [poiListButton] is shown whenever there is a search to look at, so a closed list can be reopened.
-     * Once the route is planned, draws it as a closed straight-line loop and shows its length in
-     * [routeInfoCard].
+     * Once routes are planned, draws the chosen one as a closed straight-line loop (the others
+     * fainter) and shows its length in [routeInfoCard].
      */
     private fun observePoiSearch(poiListButton: View, routeInfoCard: View, routeInfoText: TextView) {
         lifecycleScope.launch {
@@ -173,16 +178,13 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 routeViewModel.poiSearch.collect { state ->
                     poiListButton.isVisible = state != RouteViewModel.PoiSearchState.Idle
-                    val route = (state as? RouteViewModel.PoiSearchState.Done)?.route
+                    val done = state as? RouteViewModel.PoiSearchState.Done
+                    val route = done?.route
                     routeInfoCard.isVisible = route != null
                     if (route != null) routeInfoText.text = routeSummary(route)
                     mapView.showRoute(
-                        if (route == null) {
-                            emptyList()
-                        } else {
-                            val start = LatLng(route.startLatitude, route.startLongitude)
-                            listOf(start) + route.stops.map { LatLng(it.latitude, it.longitude) } + start
-                        }
+                        route?.let(::loopPoints).orEmpty(),
+                        alternatives = done?.routes.orEmpty().filter { it !== route }.map(::loopPoints),
                     )
                     when (state) {
                         is RouteViewModel.PoiSearchState.Done -> {
@@ -204,6 +206,49 @@ class MainActivity : AppCompatActivity() {
                         RouteViewModel.PoiSearchState.Idle -> mapView.showPins(emptyList())
                         is RouteViewModel.PoiSearchState.Failed -> Unit
                     }
+                }
+            }
+        }
+    }
+
+    /** start → stops → start, for drawing a route as a closed loop. */
+    private fun loopPoints(route: PlannedRoute): List<LatLng> {
+        val start = LatLng(route.startLatitude, route.startLongitude)
+        return listOf(start) + route.stops.map { LatLng(it.latitude, it.longitude) } + start
+    }
+
+    /**
+     * One chip per planned route in the route card, shown when there is more than one; checking
+     * a chip makes that route the current one.
+     */
+    private fun observeRouteChoices(scroll: View, group: ChipGroup) {
+        var shownRoutes: List<PlannedRoute>? = null
+        group.setOnCheckedStateChangeListener { _, checkedIds ->
+            val index = checkedIds.firstOrNull()?.let { group.findViewById<View>(it)?.tag as? Int } ?: return@setOnCheckedStateChangeListener
+            routeViewModel.selectRoute(index)
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                routeViewModel.poiSearch.collect { state ->
+                    val done = state as? RouteViewModel.PoiSearchState.Done
+                    val routes = done?.routes.orEmpty()
+                    scroll.isVisible = routes.size > 1
+                    if (routes !== shownRoutes) {
+                        shownRoutes = routes
+                        group.removeAllViews()
+                        routes.forEachIndexed { index, route ->
+                            group.addView(Chip(this@MainActivity).apply {
+                                id = View.generateViewId()
+                                tag = index
+                                text = routeChoiceLabel(index, route)
+                                isCheckable = true
+                                isCheckedIconVisible = false
+                            })
+                        }
+                    }
+                    val selected = done?.selectedRoute ?: return@collect
+                    val chip = group.getChildAt(selected) ?: return@collect
+                    if (group.checkedChipId != chip.id) group.check(chip.id)
                 }
             }
         }

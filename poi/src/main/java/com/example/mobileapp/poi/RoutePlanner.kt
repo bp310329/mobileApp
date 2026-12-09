@@ -37,7 +37,7 @@ data class PlannedRoute(
  * divided by [ROAD_FACTOR].
  *
  * Search (local search with simulated annealing):
- * 1. Start with the best-ranked [RoutePlanner.plan] `stopCount` candidates.
+ * 1. Start with the best-ranked `stopCount` candidates.
  * 2. Repeatedly swap one stop for a candidate that isn't on the route. Keep the swap when the
  *    score improves; sometimes also keep a worse one (less often as the search cools down) so
  *    the search doesn't get stuck. Remember the best route seen.
@@ -51,6 +51,8 @@ data class PlannedRoute(
 class RoutePlanner(private val random: Random = Random.Default) {
 
     /**
+     * The best route; see [planRoutes] for alternatives.
+     *
      * @param candidates POIs ranked best first (e.g. the AI's picks).
      * @param stopCount how many POIs the route visits; all candidates are used when there are no more.
      * @param targetRoadKm the route length the user asked for.
@@ -62,24 +64,80 @@ class RoutePlanner(private val random: Random = Random.Default) {
         stopCount: Int,
         targetRoadKm: Double,
     ): PlannedRoute {
-        require(candidates.isNotEmpty()) { "No candidates to plan a route through" }
-        require(stopCount >= 1) { "stopCount must be at least 1" }
-        require(stopCount <= MAX_STOPS) { "At most $MAX_STOPS stops supported, got $stopCount" }
+        val problem = Problem(startLatitude, startLongitude, candidates, stopCount, targetRoadKm)
+        return problem.toRoute(problem.search(initial = problem.topRanked()) { 0.0 })
+    }
+
+    /**
+     * The best route followed by alternatives the user can choose from, best first.
+     *
+     * - One stop: a route to each candidate (up to [SINGLE_STOP_CHOICES]), whatever its length.
+     * - More stops: up to [MAX_ALTERNATIVES] more routes. Each shares at most half of its stops
+     *   with every earlier route, and only routes within ±[TOLERANCE] of the target length are
+     *   offered, so there may be none.
+     *
+     * Parameters as in [plan].
+     */
+    fun planRoutes(
+        startLatitude: Double,
+        startLongitude: Double,
+        candidates: List<Poi>,
+        stopCount: Int,
+        targetRoadKm: Double,
+    ): List<PlannedRoute> {
+        val problem = Problem(startLatitude, startLongitude, candidates, stopCount, targetRoadKm)
+        if (problem.n == 1) {
+            return (1..problem.m)
+                .map { intArrayOf(it) }
+                .sortedBy { problem.evaluate(it) }
+                .take(SINGLE_STOP_CHOICES)
+                .map(problem::toRoute)
+        }
+
+        val chosen = mutableListOf(problem.search(initial = problem.topRanked()) { 0.0 })
+        val maxShared = problem.n / 2
+        fun excessShared(stops: IntArray) = chosen.sumOf { route ->
+            maxOf(0, stops.count { it in route } - maxShared)
+        }
+        repeat(MAX_ALTERNATIVES) {
+            // Not enough other candidates left to differ from every chosen route by half.
+            if (problem.m <= problem.n) return@repeat
+            val alternative = problem.search(initial = null) { SHARED_STOP_PENALTY * excessShared(it) }
+            if (excessShared(alternative) > 0) return@repeat
+            chosen += alternative
+        }
+        val routes = chosen.map(problem::toRoute)
+        return listOf(routes.first()) + routes.drop(1).filter { abs(it.lengthDeviation) <= TOLERANCE }
+    }
+
+    /** Distances and scoring for one planning request. Index 0 = start, 1..m = candidates[0..m-1]. */
+    private inner class Problem(
+        val startLatitude: Double,
+        val startLongitude: Double,
+        val candidates: List<Poi>,
+        stopCount: Int,
+        val targetRoadKm: Double,
+    ) {
+        init {
+            require(candidates.isNotEmpty()) { "No candidates to plan a route through" }
+            require(stopCount >= 1) { "stopCount must be at least 1" }
+            require(stopCount <= MAX_STOPS) { "At most $MAX_STOPS stops supported, got $stopCount" }
+        }
+
         val n = minOf(stopCount, candidates.size)
         val m = candidates.size
-        val targetStraight = targetRoadKm / ROAD_FACTOR
-
-        // Index 0 = start, 1..m = candidates[0..m-1].
-        val points = listOf(startLatitude to startLongitude) + candidates.map { it.latitude to it.longitude }
+        private val targetStraight = targetRoadKm / ROAD_FACTOR
+        private val points = listOf(startLatitude to startLongitude) + candidates.map { it.latitude to it.longitude }
         val dist = Array(m + 1) { i ->
             DoubleArray(m + 1) { j ->
                 haversineKm(points[i].first, points[i].second, points[j].first, points[j].second)
             }
         }
-        /** Rank 0 (best) .. 1 (worst). */
-        fun rankOf(candidate: Int) = if (m == 1) 0.0 else (candidate - 1).toDouble() / (m - 1)
 
-        fun score(length: Double, stops: IntArray): Double {
+        /** Rank 0 (best) .. 1 (worst). */
+        private fun rankOf(candidate: Int) = if (m == 1) 0.0 else (candidate - 1).toDouble() / (m - 1)
+
+        private fun score(length: Double, stops: IntArray): Double {
             val error = abs(length - targetStraight) / targetStraight
             val lengthPenalty = error + maxOf(0.0, error - TOLERANCE) * OUT_OF_TOLERANCE_WEIGHT
             return lengthPenalty + RANK_WEIGHT * stops.sumOf { rankOf(it) } / stops.size
@@ -87,21 +145,31 @@ class RoutePlanner(private val random: Random = Random.Default) {
 
         fun evaluate(stops: IntArray) = score(tourLength(heuristicTour(stops, dist), dist), stops)
 
-        var best = IntArray(n) { it + 1 } // best-ranked n candidates
-        var bestScore = evaluate(best)
+        /** The best-ranked [n] candidates. */
+        fun topRanked() = IntArray(n) { it + 1 }
 
-        if (m > n) {
+        /**
+         * Simulated annealing over stop sets, minimising score + [penalty]. The first run starts
+         * from [initial] (random when `null`), later ones from random sets.
+         */
+        fun search(initial: IntArray?, penalty: (IntArray) -> Double): IntArray {
+            fun total(stops: IntArray) = evaluate(stops) + penalty(stops)
+            fun randomSet() = (1..m).shuffled(random).take(n).toIntArray()
+
+            var best = initial ?: randomSet()
+            var bestScore = total(best)
+            if (m == n) return best
+
             for (run in 0 until RESTARTS) {
-                // First run starts from the best-ranked candidates, later ones from random sets.
-                var current = if (run == 0) best else (1..m).shuffled(random).take(n).toIntArray()
-                var currentScore = evaluate(current)
+                var current = if (run == 0) best else randomSet()
+                var currentScore = total(current)
                 for (iteration in 0 until ITERATIONS_PER_RUN) {
                     val progress = iteration.toDouble() / ITERATIONS_PER_RUN
                     val temperature = START_TEMPERATURE * exp(ln(END_TEMPERATURE / START_TEMPERATURE) * progress)
 
                     val outside = (1..m).filter { it !in current }
                     val candidate = current.copyOf().apply { this[random.nextInt(n)] = outside.random(random) }
-                    val candidateScore = evaluate(candidate)
+                    val candidateScore = total(candidate)
 
                     val delta = candidateScore - currentScore
                     if (delta <= 0 || random.nextDouble() < exp(-delta / temperature)) {
@@ -114,18 +182,22 @@ class RoutePlanner(private val random: Random = Random.Default) {
                     }
                 }
             }
+            return best
         }
 
-        val tour = exactTour(best, dist)
-        val straight = tourLength(tour, dist)
-        return PlannedRoute(
-            startLatitude = startLatitude,
-            startLongitude = startLongitude,
-            stops = tour.map { candidates[it - 1] },
-            straightLengthKm = straight,
-            estimatedRoadKm = straight * ROAD_FACTOR,
-            targetRoadKm = targetRoadKm,
-        )
+        /** [stops] in the exact shortest order. */
+        fun toRoute(stops: IntArray): PlannedRoute {
+            val tour = exactTour(stops, dist)
+            val straight = tourLength(tour, dist)
+            return PlannedRoute(
+                startLatitude = startLatitude,
+                startLongitude = startLongitude,
+                stops = tour.map { candidates[it - 1] },
+                straightLengthKm = straight,
+                estimatedRoadKm = straight * ROAD_FACTOR,
+                targetRoadKm = targetRoadKm,
+            )
+        }
     }
 
     companion object {
@@ -133,6 +205,13 @@ class RoutePlanner(private val random: Random = Random.Default) {
         const val ROAD_FACTOR = 1.3
         /** Held–Karp is exponential in the stop count; 10 stops = ~100k steps. */
         const val MAX_STOPS = 12
+        /** With one stop, the user can choose among this many routes (= the AI's picks). */
+        const val SINGLE_STOP_CHOICES = PoiSearchParams.SELECTED_PER_REQUESTED_POI
+        /** With more stops, up to this many routes besides the best one. */
+        const val MAX_ALTERNATIVES = 2
+
+        /** Score cost of each stop an alternative shares beyond half of its stops with an earlier route. */
+        private const val SHARED_STOP_PENALTY = 10.0
 
         /** Length deviation that is acceptable (±10 %); beyond it, deviation costs much more. */
         private const val TOLERANCE = 0.10

@@ -96,7 +96,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         is PoiSelectionState.Failed -> getString(R.string.poi_ai_failed, selection.message)
     }
 
-    /** Route description on new lines, or nothing while the route isn't planned yet. */
+    /** Description of the chosen route on new lines, or nothing while the route isn't planned yet. */
     private fun routeSuffix(state: PoiSearchState.Done): String {
         val route = state.route ?: return ""
         val source = if (state.selection is PoiSelectionState.Selected) "" else "\n" + getString(R.string.route_without_ai)

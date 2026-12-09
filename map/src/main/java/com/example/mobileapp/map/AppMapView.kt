@@ -90,8 +90,9 @@ class AppMapView @JvmOverloads constructor(
     private var lastLocation: Location? = null
     /** Pins currently requested by the host; re-applied when the style (re)loads. */
     private var pins: List<MapPin> = emptyList()
-    /** Route line requested by the host; re-applied when the style (re)loads. */
+    /** Route lines requested by the host; re-applied when the style (re)loads. */
     private var route: List<LatLng> = emptyList()
+    private var alternativeRoutes: List<List<LatLng>> = emptyList()
 
     private val memoryCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
@@ -306,37 +307,57 @@ class AppMapView @JvmOverloads constructor(
 
     /**
      * Draws a dashed line through [points] in the given order (pass the start again at the end for
-     * a closed loop), below the pins, replacing the previous line. An empty list removes it.
+     * a closed loop), below the pins, replacing the previous line. [alternatives] (other routes the
+     * user can switch to) are drawn thinner and grey, below the main line. Empty lists remove them.
      * Safe to call before the map/style has loaded.
      */
-    fun showRoute(points: List<LatLng>) {
+    fun showRoute(points: List<LatLng>, alternatives: List<List<LatLng>> = emptyList()) {
         route = points
+        alternativeRoutes = alternatives
         style?.let(::applyRoute)
     }
 
     private fun applyRoute(style: Style) {
-        val features = if (route.size >= 2) {
-            FeatureCollection.fromFeature(
-                Feature.fromGeometry(LineString.fromLngLats(route.map { Point.fromLngLat(it.longitude, it.latitude) }))
+        // Main route first, so the alternatives layer can be put below it.
+        setLines(style, ROUTE_SOURCE_ID, listOf(route)) { source ->
+            val layer = LineLayer(ROUTE_LAYER_ID, source).withProperties(
+                PropertyFactory.lineColor(ROUTE_COLOR),
+                PropertyFactory.lineWidth(ROUTE_WIDTH_DP),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                // Dashed: straight lines between stops, not a real road route yet.
+                PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
             )
-        } else {
-            FeatureCollection.fromFeatures(emptyList())
+            if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
         }
-        val source = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID)
+        setLines(style, ALTERNATIVE_ROUTE_SOURCE_ID, alternativeRoutes) { source ->
+            style.addLayerBelow(
+                LineLayer(ALTERNATIVE_ROUTE_LAYER_ID, source).withProperties(
+                    PropertyFactory.lineColor(ALTERNATIVE_ROUTE_COLOR),
+                    PropertyFactory.lineWidth(ALTERNATIVE_ROUTE_WIDTH_DP),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
+                ),
+                ROUTE_LAYER_ID,
+            )
+        }
+    }
+
+    /** Puts [lines] into the GeoJSON source [sourceId], creating it and its layer ([addLayer]) on first use. */
+    private fun setLines(style: Style, sourceId: String, lines: List<List<LatLng>>, addLayer: (String) -> Unit) {
+        val features = FeatureCollection.fromFeatures(
+            lines.filter { it.size >= 2 }.map { line ->
+                Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.longitude, it.latitude) }))
+            }
+        )
+        val source = style.getSourceAs<GeoJsonSource>(sourceId)
         if (source != null) {
             source.setGeoJson(features)
             return
         }
-        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, features))
-        val layer = LineLayer(ROUTE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
-            PropertyFactory.lineColor(ROUTE_COLOR),
-            PropertyFactory.lineWidth(ROUTE_WIDTH_DP),
-            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            // Dashed: straight lines between stops, not a real road route yet.
-            PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
-        )
-        if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
+        style.addSource(GeoJsonSource(sourceId, features))
+        addLayer(sourceId)
     }
 
     private fun addImageIfMissing(style: Style, id: String, drawableRes: Int) {
@@ -376,7 +397,7 @@ class AppMapView @JvmOverloads constructor(
             .build()
         map.setStyle(Style.Builder().fromUri(MapConfig.STYLE_URL)) { loadedStyle ->
             style = loadedStyle
-            if (route.isNotEmpty()) applyRoute(loadedStyle)
+            if (route.isNotEmpty() || alternativeRoutes.isNotEmpty()) applyRoute(loadedStyle)
             if (pins.isNotEmpty()) applyPins(loadedStyle)
             if (trackingJob != null) activateLocationComponent(loadedStyle)
         }
@@ -453,6 +474,10 @@ class AppMapView @JvmOverloads constructor(
         const val ROUTE_LAYER_ID = "app-route-layer"
         const val ROUTE_COLOR = 0xFF1565C0.toInt()
         const val ROUTE_WIDTH_DP = 4f
+        const val ALTERNATIVE_ROUTE_SOURCE_ID = "app-route-alternatives"
+        const val ALTERNATIVE_ROUTE_LAYER_ID = "app-route-alternatives-layer"
+        const val ALTERNATIVE_ROUTE_COLOR = 0xFF78909C.toInt()
+        const val ALTERNATIVE_ROUTE_WIDTH_DP = 2.5f
         /** Margin around the pins when the camera is fitted to them; also clears the pin icon height. */
         const val PIN_FIT_PADDING_DP = 64
     }

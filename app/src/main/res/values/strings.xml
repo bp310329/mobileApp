@@ -56,6 +56,10 @@
     <string name="route_summary_title">Route · %1$d stops · ≈ %2$s km by road</string>
     <string name="route_summary_details">%1$s km straight × %2$s · target %3$s km (%4$s)</string>
     <string name="route_without_ai">Stops chosen from all found POIs (no AI picks)</string>
+    <string name="route_summary_title_single">Route to %1$s · ≈ %2$s km by road</string>
+    <string name="route_choice">%1$d · %2$s km</string>
+    <string name="route_selected_of">Showing route %1$d of %2$d (switch in the route card on the map)</string>
+    <string name="route_choice_single">%1$s · %2$s km</string>
     <string name="show_route_details">Show route details</string>
     <string name="poi_ai_pick_reason">★ AI pick #%1$d · %2$s</string>
 </resources>
