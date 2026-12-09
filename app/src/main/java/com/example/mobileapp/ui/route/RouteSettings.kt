@@ -10,11 +10,14 @@ enum class Vehicle { CAR, MOTORCYCLE, BIKE }
  *
  * @property lengthKm preferred total route length, [MIN_LENGTH_KM]..[MAX_LENGTH_KM].
  * @property poiCount preferred number of points of interest on the route, [MIN_POI_COUNT]..[MAX_POI_COUNT].
+ * @property scenicRoads road preferences tuned for recreational trips with [vehicle] (e.g. avoid
+ *   motorways); `false` = the routing engine's default preferences.
  */
 data class RouteSettings(
     val lengthKm: Int = DEFAULT_LENGTH_KM,
     val poiCount: Int = DEFAULT_POI_COUNT,
     val vehicle: Vehicle = Vehicle.CAR,
+    val scenicRoads: Boolean = true,
 ) {
     init {
         require(lengthKm in MIN_LENGTH_KM..MAX_LENGTH_KM) { "lengthKm out of range: $lengthKm" }
@@ -25,6 +28,7 @@ data class RouteSettings(
         putInt(KEY_LENGTH_KM, lengthKm)
         putInt(KEY_POI_COUNT, poiCount)
         putString(KEY_VEHICLE, vehicle.name)
+        putBoolean(KEY_SCENIC_ROADS, scenicRoads)
     }
 
     companion object {
@@ -40,6 +44,7 @@ data class RouteSettings(
         private const val KEY_LENGTH_KM = "lengthKm"
         private const val KEY_POI_COUNT = "poiCount"
         private const val KEY_VEHICLE = "vehicle"
+        private const val KEY_SCENIC_ROADS = "scenicRoads"
 
         /** Reads settings written by [toBundle]; falls back to defaults for missing/invalid values. */
         fun fromBundle(bundle: Bundle?): RouteSettings {
@@ -53,6 +58,7 @@ data class RouteSettings(
                 vehicle = bundle.getString(KEY_VEHICLE)
                     ?.let { name -> Vehicle.entries.firstOrNull { it.name == name } }
                     ?: defaults.vehicle,
+                scenicRoads = bundle.getBoolean(KEY_SCENIC_ROADS, defaults.scenicRoads),
             )
         }
     }

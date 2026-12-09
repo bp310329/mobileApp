@@ -140,6 +140,22 @@
                 app:iconPadding="4dp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
 
+        <!-- Road preferences: recreational (per vehicle) or the routing engine's defaults. -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/scenicRoadsSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/route_scenic_label"
+            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+        <TextView
+            android:id="@+id/scenicRoadsHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
         <Button
             android:id="@+id/generateButton"
             android:layout_width="match_parent"

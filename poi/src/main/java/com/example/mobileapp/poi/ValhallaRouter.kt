@@ -29,8 +29,9 @@ class RoutingException(message: String, cause: Throwable? = null) : IOException(
  * Computes [RoadRoute]s with the Valhalla engine hosted by Stadia Maps
  * (`POST https://api.stadiamaps.com/route/v1`).
  *
- * Costing per [TravelMode] is tuned for recreational trips: cars and motorcycles avoid motorways
- * where reasonable, bicycles use a hybrid bike profile that prefers cycleways and quiet roads.
+ * Costing per [TravelMode]: with `scenic` preferences it is tuned for recreational trips (cars and
+ * motorcycles avoid motorways where reasonable, bicycles prefer cycleways and quiet roads);
+ * without them Valhalla's default costing for the vehicle is used.
  */
 class ValhallaRouter(
     private val apiKey: String,
@@ -41,13 +42,19 @@ class ValhallaRouter(
      * Route through [stops] (latitude to longitude) in the given order and back to the start;
      * the first element is the start.
      *
+     * @param scenic use the recreational costing options instead of Valhalla's defaults.
      * @throws RoutingException on missing key, network, HTTP or parsing errors, or when no route exists.
      */
-    suspend fun route(start: Pair<Double, Double>, stops: List<Pair<Double, Double>>, mode: TravelMode): RoadRoute {
+    suspend fun route(
+        start: Pair<Double, Double>,
+        stops: List<Pair<Double, Double>>,
+        mode: TravelMode,
+        scenic: Boolean = true,
+    ): RoadRoute {
         if (apiKey.isBlank()) {
             throw RoutingException("Stadia Maps API key missing: add STADIA_API_KEY to local.properties")
         }
-        val body = buildRequest(listOf(start) + stops + listOf(start), mode).toString()
+        val body = buildRequest(listOf(start) + stops + listOf(start), mode, scenic).toString()
         var attempt = 0
         while (true) {
             try {
@@ -114,7 +121,7 @@ class ValhallaRouter(
         }
 
         /** Costing options (0 = avoid, 1 = prefer) for recreational trips. */
-        private fun costingOptions(mode: TravelMode) = when (mode) {
+        private fun scenicCostingOptions(mode: TravelMode) = when (mode) {
             TravelMode.CAR -> JSONObject().put("use_highways", 0.3).put("use_tolls", 0.5)
             TravelMode.MOTORCYCLE -> JSONObject().put("use_highways", 0.2).put("use_tolls", 0.5).put("use_trails", 0.0)
             TravelMode.BICYCLE -> JSONObject().put("bicycle_type", "Hybrid").put("use_roads", 0.3).put("use_hills", 0.5)
@@ -123,8 +130,9 @@ class ValhallaRouter(
         /**
          * Valhalla route request through [locations] (latitude to longitude) in order. Every
          * location is a `break` (the route really reaches it); no turn-by-turn narrative.
+         * Costing options are only sent when [scenic].
          */
-        internal fun buildRequest(locations: List<Pair<Double, Double>>, mode: TravelMode): JSONObject {
+        internal fun buildRequest(locations: List<Pair<Double, Double>>, mode: TravelMode, scenic: Boolean = true): JSONObject {
             require(locations.size >= 2) { "A route needs at least two locations" }
             require(locations.size <= MAX_LOCATIONS) { "At most $MAX_LOCATIONS locations, got ${locations.size}" }
             val costing = costing(mode)
@@ -133,9 +141,9 @@ class ValhallaRouter(
                     locations.forEach { (lat, lon) -> put(JSONObject().put("lat", lat).put("lon", lon).put("type", "break")) }
                 })
                 .put("costing", costing)
-                .put("costing_options", JSONObject().put(costing, costingOptions(mode)))
                 .put("units", "kilometers")
                 .put("directions_type", "none")
+                .apply { if (scenic) put("costing_options", JSONObject().put(costing, scenicCostingOptions(mode))) }
         }
 
         /** Joins the legs of a Valhalla response into one [RoadRoute]. */

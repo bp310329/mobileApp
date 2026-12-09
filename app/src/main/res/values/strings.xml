@@ -27,6 +27,11 @@
     <string name="vehicle_car">Car</string>
     <string name="vehicle_motorcycle">Motorcycle</string>
     <string name="vehicle_bike">Bike</string>
+    <string name="route_scenic_label">Scenic road preferences</string>
+    <string name="route_scenic_car">Avoids motorways and toll roads where reasonable</string>
+    <string name="route_scenic_motorcycle">Avoids motorways, toll roads and unpaved tracks</string>
+    <string name="route_scenic_bike">Prefers cycleways and quiet roads, avoids steep hills a little</string>
+    <string name="route_scenic_off">Default routing: usually the fastest roads for the vehicle</string>
     <string name="route_generate">Generate route</string>
     <string name="route_location_unavailable">Your location isn\'t available yet. Try again in a moment.</string>
     <string name="route_poi_query_failed">Couldn\'t load points of interest: %1$s</string>

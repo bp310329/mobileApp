@@ -141,12 +141,12 @@ class RouteViewModel : ViewModel() {
                 routes = routes,
                 roadRoutes = routes.map { RoadRouteState.Loading },
             )
-            routeAlongRoads(routes, settings.vehicle.travelMode())
+            routeAlongRoads(routes, settings.vehicle.travelMode(), settings.scenicRoads)
         }
     }
 
     /** Computes every planned route along real roads, in parallel, storing each as it arrives. */
-    private suspend fun routeAlongRoads(routes: List<PlannedRoute>, mode: TravelMode) = coroutineScope {
+    private suspend fun routeAlongRoads(routes: List<PlannedRoute>, mode: TravelMode, scenic: Boolean) = coroutineScope {
         routes.forEachIndexed { index, route ->
             launch {
                 val result = try {
@@ -154,8 +154,9 @@ class RouteViewModel : ViewModel() {
                         start = route.startLatitude to route.startLongitude,
                         stops = route.stops.map { it.latitude to it.longitude },
                         mode = mode,
+                        scenic = scenic,
                     )
-                    Log.d(TAG, "Road route ${index + 1} ($mode): ${road.lengthKm} km, ${road.durationSeconds / 60} min " +
+                    Log.d(TAG, "Road route ${index + 1} ($mode, scenic $scenic): ${road.lengthKm} km, ${road.durationSeconds / 60} min " +
                         "(estimated ${route.estimatedRoadKm} km)")
                     RoadRouteState.Ready(road)
                 } catch (e: RoutingException) {

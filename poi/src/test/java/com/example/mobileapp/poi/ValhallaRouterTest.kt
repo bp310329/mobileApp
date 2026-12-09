@@ -1,6 +1,7 @@
 package com.example.mobileapp.poi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.json.JSONObject
 
@@ -32,6 +33,10 @@ class ValhallaRouterTest {
         assertEquals("Hybrid", request.getJSONObject("costing_options").getJSONObject("bicycle").getString("bicycle_type"))
         assertEquals("kilometers", request.getString("units"))
         assertEquals("motorcycle", ValhallaRouter.costing(TravelMode.MOTORCYCLE))
+        // Default preferences: Valhalla's own costing, no options.
+        val plain = ValhallaRouter.buildRequest(listOf(start, 50.1 to 20.1, start), TravelMode.CAR, scenic = false)
+        assertEquals("auto", plain.getString("costing"))
+        assertFalse(plain.has("costing_options"))
         assertEquals("auto", ValhallaRouter.costing(TravelMode.CAR))
     }
 
