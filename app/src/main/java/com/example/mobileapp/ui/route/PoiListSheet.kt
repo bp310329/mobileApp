@@ -59,7 +59,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
                                 pois.size, params.targetCount, stage.number, requestCount,
                             ) + recenteredSuffix(recentered) + "\n" + getString(
                                 R.string.poi_search_radii, km(params.minRadiusKm), km(params.maxRadiusKm),
-                            ) + "\n" + selectionSummary(state.selection)
+                            ) + "\n" + selectionSummary(state.selection) + routeSuffix(state)
                         }
                         is PoiSearchState.Failed -> getString(R.string.route_poi_query_failed, state.message)
                     }
@@ -72,6 +72,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
                                     distanceKm = it.distanceKmTo(state.originLatitude, state.originLongitude),
                                     aiRank = selection?.rankOf(it),
                                     aiReason = selection?.reasons?.get(it.id),
+                                    routeStop = state.route?.stopNumberOf(it),
                                 )
                             }
                         } else {
@@ -95,13 +96,29 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         is PoiSelectionState.Failed -> getString(R.string.poi_ai_failed, selection.message)
     }
 
+    /** Route description on new lines, or nothing while the route isn't planned yet. */
+    private fun routeSuffix(state: PoiSearchState.Done): String {
+        val route = state.route ?: return ""
+        val source = if (state.selection is PoiSelectionState.Selected) "" else "\n" + getString(R.string.route_without_ai)
+        return "\n" + requireContext().routeSummary(route) + source
+    }
+
     private fun recenteredSuffix(recentered: Boolean) =
         if (recentered) getString(R.string.poi_search_recentered) else ""
 
     private fun km(value: Double) = String.format(Locale.getDefault(), "%.1f", value)
 
-    /** [aiRank] is the 1-based position among the AI's picks, `null` when not picked. */
-    private data class PoiRow(val poi: Poi, val distanceKm: Double, val aiRank: Int?, val aiReason: String?)
+    /**
+     * [aiRank] is the 1-based position among the AI's picks, [routeStop] the 1-based position on
+     * the planned route; `null` when not picked / not a stop.
+     */
+    private data class PoiRow(
+        val poi: Poi,
+        val distanceKm: Double,
+        val aiRank: Int?,
+        val aiReason: String?,
+        val routeStop: Int?,
+    )
 
     private inner class PoiAdapter : ListAdapter<PoiRow, PoiAdapter.ViewHolder>(Diff) {
 
@@ -114,6 +131,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
         inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             private val poiClass: TextView = view.findViewById(R.id.poiClass)
             private val name: TextView = view.findViewById(R.id.poiName)
+            private val routeStop: TextView = view.findViewById(R.id.poiRouteStop)
             private val aiPick: TextView = view.findViewById(R.id.poiAiPick)
             private val details: TextView = view.findViewById(R.id.poiDetails)
             private val description: TextView = view.findViewById(R.id.poiDescription)
@@ -125,6 +143,8 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
                     ContextCompat.getColor(itemView.context, classColor(poi.poiClass))
                 )
                 name.text = poi.name ?: getString(R.string.poi_unnamed)
+                routeStop.isVisible = row.routeStop != null
+                routeStop.text = row.routeStop?.let { getString(R.string.poi_route_stop, it) }
                 aiPick.isVisible = row.aiRank != null
                 aiPick.text = when {
                     row.aiRank == null -> null

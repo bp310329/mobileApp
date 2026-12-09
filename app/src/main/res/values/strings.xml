@@ -52,5 +52,10 @@
     <string name="poi_ai_skipped">AI selection skipped: no more than %1$d POIs found</string>
     <string name="poi_ai_failed">AI selection failed: %1$s</string>
     <string name="poi_ai_pick">★ AI pick #%1$d</string>
+    <string name="poi_route_stop">⚑ Route stop %1$d</string>
+    <string name="route_summary_title">Route · %1$d stops · ≈ %2$s km by road</string>
+    <string name="route_summary_details">%1$s km straight × %2$s · target %3$s km (%4$s)</string>
+    <string name="route_without_ai">Stops chosen from all found POIs (no AI picks)</string>
+    <string name="show_route_details">Show route details</string>
     <string name="poi_ai_pick_reason">★ AI pick #%1$d · %2$s</string>
 </resources>

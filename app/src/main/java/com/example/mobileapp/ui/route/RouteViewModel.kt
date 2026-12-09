@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.mobileapp.BuildConfig
 import com.example.mobileapp.poi.GeminiPoiSelector
 import com.example.mobileapp.poi.OverpassPoiSource
+import com.example.mobileapp.poi.PlannedRoute
+import com.example.mobileapp.poi.Poi
 import com.example.mobileapp.poi.PoiQueryException
 import com.example.mobileapp.poi.PoiSearchParams
 import com.example.mobileapp.poi.PoiSearchResult
@@ -13,17 +15,21 @@ import com.example.mobileapp.poi.PoiSearchStage
 import com.example.mobileapp.poi.PoiSearcher
 import com.example.mobileapp.poi.PoiSelection
 import com.example.mobileapp.poi.PoiSelectionException
+import com.example.mobileapp.poi.RoutePlanner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Activity-scoped route generation state. Survives rotation, so a running POI search (which can
  * take a while on the public Overpass server) isn't restarted.
  *
- * Step 1 prepares candidate POIs, step 2 lets the AI pick the best of them. Next: A-to-A routing.
+ * Step 1 prepares candidate POIs, step 2 lets the AI pick the best of them, step 3 chooses the
+ * route's stops among those (straight-line loop of about the requested length). Next: real routing.
  */
 class RouteViewModel : ViewModel() {
 
@@ -31,12 +37,16 @@ class RouteViewModel : ViewModel() {
         data object Idle : PoiSearchState
         data class Searching(val params: PoiSearchParams, val stage: PoiSearchStage?, val recentered: Boolean) :
             PoiSearchState
-        /** The search finished; [selection] tracks the AI pick that follows it. */
+        /**
+         * The search finished; [selection] tracks the AI pick that follows it, and [route] is the
+         * planned loop once the pick is over (`null` before that).
+         */
         data class Done(
             val result: PoiSearchResult,
             val originLatitude: Double,
             val originLongitude: Double,
             val selection: PoiSelectionState,
+            val route: PlannedRoute? = null,
         ) : PoiSearchState
         data class Failed(val message: String?) : PoiSearchState
     }
@@ -51,6 +61,7 @@ class RouteViewModel : ViewModel() {
 
     private val searcher = PoiSearcher(OverpassPoiSource())
     private val selector = GeminiPoiSelector(BuildConfig.GEMINI_API_KEY, BuildConfig.GEMINI_MODEL)
+    private val planner = RoutePlanner()
 
     private val _poiSearch = MutableStateFlow<PoiSearchState>(PoiSearchState.Idle)
     val poiSearch: StateFlow<PoiSearchState> = _poiSearch.asStateFlow()
@@ -91,6 +102,16 @@ class RouteViewModel : ViewModel() {
                 }
             }
             _poiSearch.value = done.copy(selection = selection)
+
+            // The route visits the AI's picks (best first); without them, all found POIs (best class first).
+            val ranked: List<Poi> = (selection as? PoiSelectionState.Selected)?.selection?.pois ?: result.pois
+            if (ranked.isEmpty()) return@launch
+            val route = withContext(Dispatchers.Default) {
+                planner.plan(latitude, longitude, ranked, settings.poiCount, settings.lengthKm.toDouble())
+            }
+            Log.d(TAG, "Route: ${route.stops.size} stops, straight ${route.straightLengthKm} km, " +
+                "road ≈ ${route.estimatedRoadKm} km, target ${route.targetRoadKm} km")
+            _poiSearch.value = done.copy(selection = selection, route = route)
         }
     }
 

@@ -44,12 +44,14 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import kotlin.math.roundToInt
 
@@ -88,6 +90,8 @@ class AppMapView @JvmOverloads constructor(
     private var lastLocation: Location? = null
     /** Pins currently requested by the host; re-applied when the style (re)loads. */
     private var pins: List<MapPin> = emptyList()
+    /** Route line requested by the host; re-applied when the style (re)loads. */
+    private var route: List<LatLng> = emptyList()
 
     private val memoryCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
@@ -300,6 +304,41 @@ class AppMapView @JvmOverloads constructor(
         )
     }
 
+    /**
+     * Draws a dashed line through [points] in the given order (pass the start again at the end for
+     * a closed loop), below the pins, replacing the previous line. An empty list removes it.
+     * Safe to call before the map/style has loaded.
+     */
+    fun showRoute(points: List<LatLng>) {
+        route = points
+        style?.let(::applyRoute)
+    }
+
+    private fun applyRoute(style: Style) {
+        val features = if (route.size >= 2) {
+            FeatureCollection.fromFeature(
+                Feature.fromGeometry(LineString.fromLngLats(route.map { Point.fromLngLat(it.longitude, it.latitude) }))
+            )
+        } else {
+            FeatureCollection.fromFeatures(emptyList())
+        }
+        val source = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID)
+        if (source != null) {
+            source.setGeoJson(features)
+            return
+        }
+        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, features))
+        val layer = LineLayer(ROUTE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
+            PropertyFactory.lineColor(ROUTE_COLOR),
+            PropertyFactory.lineWidth(ROUTE_WIDTH_DP),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            // Dashed: straight lines between stops, not a real road route yet.
+            PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
+        )
+        if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
+    }
+
     private fun addImageIfMissing(style: Style, id: String, drawableRes: Int) {
         if (style.getImage(id) != null) return
         val drawable = checkNotNull(ContextCompat.getDrawable(context, drawableRes))
@@ -337,6 +376,7 @@ class AppMapView @JvmOverloads constructor(
             .build()
         map.setStyle(Style.Builder().fromUri(MapConfig.STYLE_URL)) { loadedStyle ->
             style = loadedStyle
+            if (route.isNotEmpty()) applyRoute(loadedStyle)
             if (pins.isNotEmpty()) applyPins(loadedStyle)
             if (trackingJob != null) activateLocationComponent(loadedStyle)
         }
@@ -409,6 +449,10 @@ class AppMapView @JvmOverloads constructor(
         const val PIN_HIGHLIGHTED_PROPERTY = "highlighted"
         const val PIN_SOURCE_ID = "app-pins"
         const val PIN_LAYER_ID = "app-pins-layer"
+        const val ROUTE_SOURCE_ID = "app-route"
+        const val ROUTE_LAYER_ID = "app-route-layer"
+        const val ROUTE_COLOR = 0xFF1565C0.toInt()
+        const val ROUTE_WIDTH_DP = 4f
         /** Margin around the pins when the camera is fitted to them; also clears the pin icon height. */
         const val PIN_FIT_PADDING_DP = 64
     }

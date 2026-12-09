@@ -34,6 +34,7 @@ import com.example.mobileapp.ui.route.PoiListSheet
 import com.example.mobileapp.ui.route.RouteSettings
 import com.example.mobileapp.ui.route.RouteSettingsSheet
 import com.example.mobileapp.ui.route.RouteViewModel
+import com.example.mobileapp.ui.route.routeSummary
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -117,7 +118,9 @@ class MainActivity : AppCompatActivity() {
             generateRoute(routeSettings)
         }
         poiListButton.setOnClickListener { showPoiList() }
-        observePoiSearch(poiListButton)
+        val routeInfoCard = findViewById<View>(R.id.routeInfoCard)
+        routeInfoCard.setOnClickListener { showPoiList() }
+        observePoiSearch(poiListButton, routeInfoCard, findViewById(R.id.routeInfoText))
         if (BuildConfig.DEBUG) enableDebugLocationOverride()
     }
 
@@ -161,20 +164,35 @@ class MainActivity : AppCompatActivity() {
      * Pins every found POI on the map once the search finishes, highlighting the AI's picks once
      * they arrive; clears them for a new search.
      * [poiListButton] is shown whenever there is a search to look at, so a closed list can be reopened.
+     * Once the route is planned, draws it as a closed straight-line loop and shows its length in
+     * [routeInfoCard].
      */
-    private fun observePoiSearch(poiListButton: View) {
+    private fun observePoiSearch(poiListButton: View, routeInfoCard: View, routeInfoText: TextView) {
         lifecycleScope.launch {
             var shownResult: PoiSearchResult? = null
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 routeViewModel.poiSearch.collect { state ->
                     poiListButton.isVisible = state != RouteViewModel.PoiSearchState.Idle
+                    val route = (state as? RouteViewModel.PoiSearchState.Done)?.route
+                    routeInfoCard.isVisible = route != null
+                    if (route != null) routeInfoText.text = routeSummary(route)
+                    mapView.showRoute(
+                        if (route == null) {
+                            emptyList()
+                        } else {
+                            val start = LatLng(route.startLatitude, route.startLongitude)
+                            listOf(start) + route.stops.map { LatLng(it.latitude, it.longitude) } + start
+                        }
+                    )
                     when (state) {
                         is RouteViewModel.PoiSearchState.Done -> {
                             // Fit the camera only for a fresh result, not when re-collecting it.
                             val isNew = state.result !== shownResult
                             shownResult = state.result
+                            // AI picks, plus the route's stops (which differ when the AI step failed).
                             val picked = (state.selection as? RouteViewModel.PoiSelectionState.Selected)
                                 ?.selection?.pois.orEmpty().mapTo(HashSet()) { it.id }
+                            route?.stops?.mapTo(picked) { it.id }
                             mapView.showPins(
                                 state.result.pois.map {
                                     MapPin(LatLng(it.latitude, it.longitude), highlighted = it.id in picked)
