@@ -37,7 +37,7 @@ data class PoiSearchParams(
             require(poiCount >= 1) { "poiCount must be at least 1" }
             val length = routeLengthKm.toDouble()
             val (base, spread) = if (poiCount == 1) {
-                length / 2 to SINGLE_POI_SPREAD
+                (length / 2) - (length * 0.1) to SINGLE_POI_SPREAD
             } else {
                 length / (poiCount + 1) to MULTI_POI_SPREAD
             }
