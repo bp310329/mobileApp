@@ -43,6 +43,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.maplibre.android.geometry.LatLng
@@ -126,6 +127,8 @@ class MainActivity : AppCompatActivity() {
         routeInfoCard.setOnClickListener { showPoiList() }
         observePoiSearch(poiListButton, routeInfoCard, findViewById(R.id.routeInfoText))
         observeRouteChoices(findViewById(R.id.routeChoiceScroll), findViewById(R.id.routeChoiceGroup))
+        val roadSwitch = findViewById<MaterialSwitch>(R.id.routeRoadSwitch)
+        roadSwitch.setOnCheckedChangeListener { _, checked -> routeViewModel.setShowRoad(checked) }
         if (BuildConfig.DEBUG) enableDebugLocationOverride()
     }
 
@@ -169,8 +172,9 @@ class MainActivity : AppCompatActivity() {
      * Pins every found POI on the map once the search finishes, highlighting the AI's picks once
      * they arrive; clears them for a new search.
      * [poiListButton] is shown whenever there is a search to look at, so a closed list can be reopened.
-     * Once routes are planned, draws the chosen one as a closed straight-line loop (the others
-     * fainter) and shows its length in [routeInfoCard].
+     * Once routes are planned, draws the chosen one (the others fainter), along real roads once
+     * they are computed or as a closed straight-line loop, as the road switch says, and shows its
+     * length in [routeInfoCard].
      */
     private fun observePoiSearch(poiListButton: View, routeInfoCard: View, routeInfoText: TextView) {
         lifecycleScope.launch {
@@ -181,10 +185,24 @@ class MainActivity : AppCompatActivity() {
                     val done = state as? RouteViewModel.PoiSearchState.Done
                     val route = done?.route
                     routeInfoCard.isVisible = route != null
-                    if (route != null) routeInfoText.text = routeSummary(route)
+                    if (done != null && route != null) {
+                        routeInfoText.text = routeSummary(route, done.roadRoute, done.showRoad)
+                        val roadSwitch = findViewById<MaterialSwitch>(R.id.routeRoadSwitch)
+                        if (roadSwitch.isChecked != done.showRoad) roadSwitch.isChecked = done.showRoad
+                    }
+                    // Road shapes when asked for and available, otherwise straight lines.
+                    val roadShapes = done?.routes?.indices?.map { index ->
+                        (done.roadRoutes.getOrNull(index) as? RouteViewModel.RoadRouteState.Ready)?.route
+                            ?.points?.map { (lat, lon) -> LatLng(lat, lon) }
+                    }
+                    val useRoad = done != null && done.showRoad && roadShapes?.getOrNull(done.selectedRoute) != null
+                    val lines = done?.routes.orEmpty().mapIndexed { index, planned ->
+                        if (useRoad) roadShapes?.getOrNull(index) ?: loopPoints(planned) else loopPoints(planned)
+                    }
                     mapView.showRoute(
-                        route?.let(::loopPoints).orEmpty(),
-                        alternatives = done?.routes.orEmpty().filter { it !== route }.map(::loopPoints),
+                        lines.getOrNull(done?.selectedRoute ?: 0).orEmpty(),
+                        alternatives = lines.filterIndexed { index, _ -> index != done?.selectedRoute },
+                        dashed = !useRoad,
                     )
                     when (state) {
                         is RouteViewModel.PoiSearchState.Done -> {
@@ -236,15 +254,19 @@ class MainActivity : AppCompatActivity() {
                     if (routes !== shownRoutes) {
                         shownRoutes = routes
                         group.removeAllViews()
-                        routes.forEachIndexed { index, route ->
+                        routes.forEachIndexed { index, _ ->
                             group.addView(Chip(this@MainActivity).apply {
                                 id = View.generateViewId()
                                 tag = index
-                                text = routeChoiceLabel(index, route)
                                 isCheckable = true
                                 isCheckedIconVisible = false
                             })
                         }
+                    }
+                    // Lengths follow the road switch and arriving road routes.
+                    routes.forEachIndexed { index, route ->
+                        (group.getChildAt(index) as Chip).text =
+                            routeChoiceLabel(index, route, done?.roadRoutes?.getOrNull(index), done?.showRoad == true)
                     }
                     val selected = done?.selectedRoute ?: return@collect
                     val chip = group.getChildAt(selected) ?: return@collect

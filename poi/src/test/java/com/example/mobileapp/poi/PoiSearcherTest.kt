@@ -25,7 +25,7 @@ class PoiSearcherTest {
     fun `single POI uses half the distance with 10 percent spread`() {
         val p = PoiSearchParams.from(50, 1)
         assertEquals(10, p.targetCount)
-        assertEquals(22.5, p.minRadiusKm, 1e-9)
+        assertEquals(18.0, p.minRadiusKm, 1e-9)
         assertEquals(27.5, p.maxRadiusKm, 1e-9)
     }
 

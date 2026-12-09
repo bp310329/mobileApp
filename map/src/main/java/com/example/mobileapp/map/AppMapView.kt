@@ -93,6 +93,7 @@ class AppMapView @JvmOverloads constructor(
     /** Route lines requested by the host; re-applied when the style (re)loads. */
     private var route: List<LatLng> = emptyList()
     private var alternativeRoutes: List<List<LatLng>> = emptyList()
+    private var routeDashed = true
 
     private val memoryCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
@@ -306,41 +307,44 @@ class AppMapView @JvmOverloads constructor(
     }
 
     /**
-     * Draws a dashed line through [points] in the given order (pass the start again at the end for
-     * a closed loop), below the pins, replacing the previous line. [alternatives] (other routes the
+     * Draws a line through [points] in the given order (pass the start again at the end for a
+     * closed loop), below the pins, replacing the previous line. [alternatives] (other routes the
      * user can switch to) are drawn thinner and grey, below the main line. Empty lists remove them.
+     * [dashed] lines mark straight connections between stops; solid ones follow real roads.
      * Safe to call before the map/style has loaded.
      */
-    fun showRoute(points: List<LatLng>, alternatives: List<List<LatLng>> = emptyList()) {
+    fun showRoute(points: List<LatLng>, alternatives: List<List<LatLng>> = emptyList(), dashed: Boolean = true) {
         route = points
         alternativeRoutes = alternatives
+        routeDashed = dashed
         style?.let(::applyRoute)
     }
 
     private fun applyRoute(style: Style) {
-        // Main route first, so the alternatives layer can be put below it.
-        setLines(style, ROUTE_SOURCE_ID, listOf(route)) { source ->
-            val layer = LineLayer(ROUTE_LAYER_ID, source).withProperties(
-                PropertyFactory.lineColor(ROUTE_COLOR),
-                PropertyFactory.lineWidth(ROUTE_WIDTH_DP),
+        val dashes = arrayOf(2f, 1.5f)
+        // Added bottom-up below the pins: alternatives (solid, dashed), then main (solid, dashed).
+        fun add(layer: LineLayer) =
+            if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
+        fun lineLayer(id: String, source: String, color: Int, width: Float, dashed: Boolean) =
+            LineLayer(id, source).withProperties(
+                PropertyFactory.lineColor(color),
+                PropertyFactory.lineWidth(width),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                // Dashed: straight lines between stops, not a real road route yet.
-                PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
-            )
-            if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
+            ).apply { if (dashed) setProperties(PropertyFactory.lineDasharray(dashes)) }
+
+        val none = emptyList<List<LatLng>>()
+        setLines(style, ALTERNATIVE_ROAD_SOURCE_ID, if (routeDashed) none else alternativeRoutes) {
+            add(lineLayer("$it-layer", it, ALTERNATIVE_ROUTE_COLOR, ALTERNATIVE_ROUTE_WIDTH_DP, dashed = false))
         }
-        setLines(style, ALTERNATIVE_ROUTE_SOURCE_ID, alternativeRoutes) { source ->
-            style.addLayerBelow(
-                LineLayer(ALTERNATIVE_ROUTE_LAYER_ID, source).withProperties(
-                    PropertyFactory.lineColor(ALTERNATIVE_ROUTE_COLOR),
-                    PropertyFactory.lineWidth(ALTERNATIVE_ROUTE_WIDTH_DP),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineDasharray(arrayOf(2f, 1.5f)),
-                ),
-                ROUTE_LAYER_ID,
-            )
+        setLines(style, ALTERNATIVE_ROUTE_SOURCE_ID, if (routeDashed) alternativeRoutes else none) {
+            add(lineLayer("$it-layer", it, ALTERNATIVE_ROUTE_COLOR, ALTERNATIVE_ROUTE_WIDTH_DP, dashed = true))
+        }
+        setLines(style, ROAD_SOURCE_ID, if (routeDashed) none else listOf(route)) {
+            add(lineLayer("$it-layer", it, ROUTE_COLOR, ROUTE_WIDTH_DP, dashed = false))
+        }
+        setLines(style, ROUTE_SOURCE_ID, if (routeDashed) listOf(route) else none) {
+            add(lineLayer("$it-layer", it, ROUTE_COLOR, ROUTE_WIDTH_DP, dashed = true))
         }
     }
 
@@ -471,11 +475,11 @@ class AppMapView @JvmOverloads constructor(
         const val PIN_SOURCE_ID = "app-pins"
         const val PIN_LAYER_ID = "app-pins-layer"
         const val ROUTE_SOURCE_ID = "app-route"
-        const val ROUTE_LAYER_ID = "app-route-layer"
+        const val ROAD_SOURCE_ID = "app-route-road"
         const val ROUTE_COLOR = 0xFF1565C0.toInt()
         const val ROUTE_WIDTH_DP = 4f
         const val ALTERNATIVE_ROUTE_SOURCE_ID = "app-route-alternatives"
-        const val ALTERNATIVE_ROUTE_LAYER_ID = "app-route-alternatives-layer"
+        const val ALTERNATIVE_ROAD_SOURCE_ID = "app-route-alternatives-road"
         const val ALTERNATIVE_ROUTE_COLOR = 0xFF78909C.toInt()
         const val ALTERNATIVE_ROUTE_WIDTH_DP = 2.5f
         /** Margin around the pins when the camera is fitted to them; also clears the pin icon height. */

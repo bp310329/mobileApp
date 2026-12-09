@@ -100,7 +100,7 @@ class PoiListSheet : BottomSheetDialogFragment(R.layout.sheet_poi_list) {
     private fun routeSuffix(state: PoiSearchState.Done): String {
         val route = state.route ?: return ""
         val source = if (state.selection is PoiSelectionState.Selected) "" else "\n" + getString(R.string.route_without_ai)
-        return "\n" + requireContext().routeSummary(route) + source
+        return "\n" + requireContext().routeSummary(route, state.roadRoute, state.showRoad) + source
     }
 
     private fun recenteredSuffix(recentered: Boolean) =

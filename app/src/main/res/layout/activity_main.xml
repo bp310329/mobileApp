@@ -153,6 +153,17 @@
                     app:singleLine="true"
                     app:singleSelection="true" />
             </HorizontalScrollView>
+
+            <!-- Straight lines between the stops vs. the route along real roads. -->
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/routeRoadSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="12dp"
+                android:checked="true"
+                android:text="@string/route_road_switch"
+                android:textAppearance="?attr/textAppearanceLabelLarge" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

@@ -15,9 +15,14 @@ import com.example.mobileapp.poi.PoiSearchStage
 import com.example.mobileapp.poi.PoiSearcher
 import com.example.mobileapp.poi.PoiSelection
 import com.example.mobileapp.poi.PoiSelectionException
+import com.example.mobileapp.poi.RoadRoute
 import com.example.mobileapp.poi.RoutePlanner
+import com.example.mobileapp.poi.RoutingException
+import com.example.mobileapp.poi.TravelMode
+import com.example.mobileapp.poi.ValhallaRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +36,8 @@ import kotlinx.coroutines.withContext
  *
  * Step 1 prepares candidate POIs, step 2 lets the AI pick the best of them, step 3 chooses the
  * route's stops among those (straight-line loop of about the requested length), plus alternative
- * routes the user can switch between. Next: real routing.
+ * routes the user can switch between; step 4 computes each of them along real roads for the
+ * chosen vehicle (Valhalla on Stadia Maps). The app only shows routes; there is no navigation.
  */
 class RouteViewModel : ViewModel() {
 
@@ -42,7 +48,8 @@ class RouteViewModel : ViewModel() {
         /**
          * The search finished; [selection] tracks the AI pick that follows it. [routes] are the
          * planned loops once the pick is over (empty before that), best first; [route] is the one
-         * the user chose ([selectedRoute]).
+         * the user chose ([selectedRoute]). [roadRoutes] are the same routes along real roads (same
+         * order, filled in once routing finishes); [showRoad] says which of the two is displayed.
          */
         data class Done(
             val result: PoiSearchResult,
@@ -51,8 +58,11 @@ class RouteViewModel : ViewModel() {
             val selection: PoiSelectionState,
             val routes: List<PlannedRoute> = emptyList(),
             val selectedRoute: Int = 0,
+            val roadRoutes: List<RoadRouteState> = emptyList(),
+            val showRoad: Boolean = true,
         ) : PoiSearchState {
             val route: PlannedRoute? get() = routes.getOrNull(selectedRoute)
+            val roadRoute: RoadRouteState? get() = roadRoutes.getOrNull(selectedRoute)
         }
         data class Failed(val message: String?) : PoiSearchState
     }
@@ -65,9 +75,16 @@ class RouteViewModel : ViewModel() {
         data class Failed(val message: String?) : PoiSelectionState
     }
 
+    sealed interface RoadRouteState {
+        data object Loading : RoadRouteState
+        data class Ready(val route: RoadRoute) : RoadRouteState
+        data class Failed(val message: String?) : RoadRouteState
+    }
+
     private val searcher = PoiSearcher(QleverPoiSource())
     private val selector = GeminiPoiSelector(BuildConfig.GEMINI_API_KEY, BuildConfig.GEMINI_MODEL)
     private val planner = RoutePlanner()
+    private val router = ValhallaRouter(BuildConfig.STADIA_API_KEY)
 
     private val _poiSearch = MutableStateFlow<PoiSearchState>(PoiSearchState.Idle)
     val poiSearch: StateFlow<PoiSearchState> = _poiSearch.asStateFlow()
@@ -119,8 +136,46 @@ class RouteViewModel : ViewModel() {
                 Log.d(TAG, "Route ${i + 1}/${routes.size}: ${route.stops.size} stops, straight ${route.straightLengthKm} km, " +
                     "road ≈ ${route.estimatedRoadKm} km, target ${route.targetRoadKm} km")
             }
-            _poiSearch.value = done.copy(selection = selection, routes = routes)
+            _poiSearch.value = done.copy(
+                selection = selection,
+                routes = routes,
+                roadRoutes = routes.map { RoadRouteState.Loading },
+            )
+            routeAlongRoads(routes, settings.vehicle.travelMode())
         }
+    }
+
+    /** Computes every planned route along real roads, in parallel, storing each as it arrives. */
+    private suspend fun routeAlongRoads(routes: List<PlannedRoute>, mode: TravelMode) = coroutineScope {
+        routes.forEachIndexed { index, route ->
+            launch {
+                val result = try {
+                    val road = router.route(
+                        start = route.startLatitude to route.startLongitude,
+                        stops = route.stops.map { it.latitude to it.longitude },
+                        mode = mode,
+                    )
+                    Log.d(TAG, "Road route ${index + 1} ($mode): ${road.lengthKm} km, ${road.durationSeconds / 60} min " +
+                        "(estimated ${route.estimatedRoadKm} km)")
+                    RoadRouteState.Ready(road)
+                } catch (e: RoutingException) {
+                    Log.w(TAG, "Road routing failed for route ${index + 1}", e)
+                    RoadRouteState.Failed(e.message)
+                }
+                _poiSearch.update { state ->
+                    if (state is PoiSearchState.Done && state.routes === routes) {
+                        state.copy(roadRoutes = state.roadRoutes.toMutableList().also { it[index] = result })
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+    }
+
+    /** Shows the routes along real roads (`true`) or as straight lines between the stops. */
+    fun setShowRoad(show: Boolean) {
+        _poiSearch.update { state -> if (state is PoiSearchState.Done) state.copy(showRoad = show) else state }
     }
 
     /** Makes the [index]-th planned route the current one. */
@@ -137,5 +192,11 @@ class RouteViewModel : ViewModel() {
 
     private companion object {
         const val TAG = "RouteViewModel"
+
+        fun Vehicle.travelMode() = when (this) {
+            Vehicle.CAR -> TravelMode.CAR
+            Vehicle.MOTORCYCLE -> TravelMode.MOTORCYCLE
+            Vehicle.BIKE -> TravelMode.BICYCLE
+        }
     }
 }

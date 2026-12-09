@@ -5,7 +5,10 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-/** Untracked local settings; holds the Gemini API key (GEMINI_API_KEY) and optionally GEMINI_MODEL. */
+/**
+ * Untracked local settings; holds the Gemini API key (GEMINI_API_KEY), optionally GEMINI_MODEL, and
+ * the Stadia Maps API key for road routing (STADIA_API_KEY).
+ */
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -30,6 +33,7 @@ android {
             "String", "GEMINI_MODEL",
             "\"${localProperties.getProperty("GEMINI_MODEL", "gemini-flash-latest")}\"",
         )
+        buildConfigField("String", "STADIA_API_KEY", "\"${localProperties.getProperty("STADIA_API_KEY", "")}\"")
     }
 
     buildTypes {

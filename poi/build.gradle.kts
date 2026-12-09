@@ -32,4 +32,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     api(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    // Real org.json for JVM unit tests (Android's copy is only a stub there).
+    testImplementation(libs.org.json)
 }
