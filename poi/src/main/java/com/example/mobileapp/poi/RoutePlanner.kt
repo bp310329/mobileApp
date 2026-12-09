@@ -202,7 +202,7 @@ class RoutePlanner(private val random: Random = Random.Default) {
 
     companion object {
         /** Real roads are about this much longer than the straight line between the same points. */
-        const val ROAD_FACTOR = 1.3
+        const val ROAD_FACTOR = 1.4
         /** Held–Karp is exponential in the stop count; 10 stops = ~100k steps. */
         const val MAX_STOPS = 12
         /** With one stop, the user can choose among this many routes (= the AI's picks). */

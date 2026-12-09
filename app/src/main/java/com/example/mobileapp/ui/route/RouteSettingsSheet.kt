@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.TextView
 import com.example.mobileapp.R
+import com.example.mobileapp.ui.settings.DebugMode
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -60,6 +61,11 @@ class RouteSettingsSheet : BottomSheetDialogFragment(R.layout.sheet_route_settin
         updateScenicHint()
         lengthValue.text = getString(R.string.route_length_value, initial.lengthKm)
         poiValue.text = initial.poiCount.toString()
+
+        view.findViewById<MaterialSwitch>(R.id.debugModeSwitch).apply {
+            isChecked = DebugMode.enabled.value
+            setOnCheckedChangeListener { _, checked -> DebugMode.set(requireContext(), checked) }
+        }
 
         view.findViewById<View>(R.id.generateButton).setOnClickListener {
             parentFragmentManager.setFragmentResult(REQUEST_KEY, currentSettings().toBundle())

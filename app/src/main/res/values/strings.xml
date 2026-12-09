@@ -75,4 +75,20 @@
     <string name="route_choice_single">%1$s · %2$s km</string>
     <string name="show_route_details">Show route details</string>
     <string name="poi_ai_pick_reason">★ AI pick #%1$d · %2$s</string>
+    <!-- Normal mode -->
+    <string name="progress_title">Creating your route</string>
+    <string name="progress_searching">Looking for interesting places nearby…</string>
+    <string name="progress_choosing">Choosing the best places…</string>
+    <string name="progress_planning">Planning routes…</string>
+    <string name="progress_roads">Calculating routes along roads…</string>
+    <string name="progress_error_search">Couldn\'t load places nearby. Check your connection and try again.</string>
+    <string name="progress_error_no_places">No interesting places found nearby. Try a different route length.</string>
+    <string name="progress_error_roads">Couldn\'t calculate the route along roads. Try again later.</string>
+    <string name="progress_cancel">Cancel</string>
+    <string name="progress_close">Close</string>
+    <string name="route_headline">%1$d stops · %2$s km · %3$s</string>
+    <string name="route_headline_single">%1$s · %2$s km · %3$s</string>
+    <string name="route_stops_title">Route stops</string>
+    <string name="send_to_device">Send to device</string>
+    <string name="debug_mode_label">Debug mode</string>
 </resources>

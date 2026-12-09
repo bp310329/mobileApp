@@ -5,9 +5,17 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.location.Location
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextPaint
+import android.text.TextUtils
 import android.text.method.LinkMovementMethod
 import android.util.AttributeSet
 import android.util.Log
@@ -90,6 +98,8 @@ class AppMapView @JvmOverloads constructor(
     private var lastLocation: Location? = null
     /** Pins currently requested by the host; re-applied when the style (re)loads. */
     private var pins: List<MapPin> = emptyList()
+    /** Pin whose title is shown next to it (after a tap), if any. */
+    private var labeledPin: MapPin? = null
     /** Route lines requested by the host; re-applied when the style (re)loads. */
     private var route: List<LatLng> = emptyList()
     private var alternativeRoutes: List<List<LatLng>> = emptyList()
@@ -257,53 +267,161 @@ class AppMapView @JvmOverloads constructor(
     }
 
     /**
-     * Shows a (label-less) pin for each of [pins], replacing previously shown pins; highlighted
-     * pins are drawn larger, in gold, above the plain ones. An empty list removes all pins.
-     * Safe to call before the map/style has loaded.
+     * Shows a pin for each of [pins] (see [MapPin.Style]), replacing previously shown pins.
+     * Tapping a pin with a title shows the title next to it; tapping elsewhere hides it.
+     * An empty list removes all pins. Safe to call before the map/style has loaded.
      *
      * @param fitCamera when `true` (and there are pins), stops following the user and moves the
      *   camera so that all pins and the user's position are visible. [followUser] resumes following.
      */
     fun showPins(pins: List<MapPin>, fitCamera: Boolean = false) {
         this.pins = pins
+        // Keep the open label while its pin is still shown (e.g. on unrelated updates).
+        labeledPin = labeledPin?.let { open -> pins.firstOrNull { it.position == open.position && it.title == open.title } }
         style?.let(::applyPins)
-        if (fitCamera && pins.isNotEmpty()) fitCameraTo(pins.map { it.position })
+        if (fitCamera && pins.isNotEmpty()) fitCamera(pins.map { it.position })
     }
 
     private fun applyPins(style: Style) {
         addImageIfMissing(style, PIN_IMAGE_ID, R.drawable.map_pin)
         addImageIfMissing(style, PIN_HIGHLIGHTED_IMAGE_ID, R.drawable.map_pin_highlighted)
+        addImageIfMissing(style, PIN_SECONDARY_IMAGE_ID, R.drawable.map_pin_secondary)
         val features = FeatureCollection.fromFeatures(
-            pins.map { pin ->
+            pins.mapIndexed { index, pin ->
                 Feature.fromGeometry(Point.fromLngLat(pin.position.longitude, pin.position.latitude)).apply {
-                    addBooleanProperty(PIN_HIGHLIGHTED_PROPERTY, pin.highlighted)
+                    addStringProperty(PIN_ICON_PROPERTY, pinImage(style, pin))
+                    // Higher keys are drawn on top: highlighted over plain over secondary.
+                    addNumberProperty(PIN_SORT_PROPERTY, pin.style.ordinal.let { if (pin.style == MapPin.Style.SECONDARY) -1 else it })
+                    addNumberProperty(PIN_INDEX_PROPERTY, index)
                 }
             }
         )
         val source = style.getSourceAs<GeoJsonSource>(PIN_SOURCE_ID)
         if (source != null) {
             source.setGeoJson(features)
-            return
-        }
-        style.addSource(GeoJsonSource(PIN_SOURCE_ID, features))
-        val highlighted = Expression.toBool(Expression.get(PIN_HIGHLIGHTED_PROPERTY))
-        style.addLayer(
-            SymbolLayer(PIN_LAYER_ID, PIN_SOURCE_ID).withProperties(
-                PropertyFactory.iconImage(
-                    Expression.switchCase(
-                        highlighted, Expression.literal(PIN_HIGHLIGHTED_IMAGE_ID),
-                        Expression.literal(PIN_IMAGE_ID),
-                    )
-                ),
-                // Higher keys are drawn on top, so highlighted pins aren't covered by plain ones.
-                PropertyFactory.symbolSortKey(
-                    Expression.switchCase(highlighted, Expression.literal(1f), Expression.literal(0f))
-                ),
-                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
+        } else {
+            style.addSource(GeoJsonSource(PIN_SOURCE_ID, features))
+            style.addLayer(
+                SymbolLayer(PIN_LAYER_ID, PIN_SOURCE_ID).withProperties(
+                    PropertyFactory.iconImage(Expression.get(PIN_ICON_PROPERTY)),
+                    PropertyFactory.symbolSortKey(Expression.get(PIN_SORT_PROPERTY)),
+                    PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                )
             )
+        }
+        applyPinLabel(style)
+    }
+
+    /** Image id for [pin], creating numbered pin images on first use. */
+    private fun pinImage(style: Style, pin: MapPin): String = when (pin.style) {
+        MapPin.Style.PLAIN -> PIN_IMAGE_ID
+        MapPin.Style.SECONDARY -> PIN_SECONDARY_IMAGE_ID
+        MapPin.Style.HIGHLIGHTED -> {
+            val number = pin.number
+            if (number == null) {
+                PIN_HIGHLIGHTED_IMAGE_ID
+            } else {
+                val id = "$PIN_NUMBER_IMAGE_PREFIX$number"
+                if (style.getImage(id) == null) style.addImage(id, numberedPinBitmap(number))
+                id
+            }
+        }
+    }
+
+    /** The gold pin with [number] in white in its head (the head's centre is at 13/36 of the height). */
+    private fun numberedPinBitmap(number: Int): Bitmap {
+        val bitmap = checkNotNull(ContextCompat.getDrawable(context, R.drawable.map_pin_numbered)).toBitmap()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+            textSize = dp(if (number < 10) 15 else 13).toFloat()
+        }
+        val centerY = bitmap.height * 13f / 36f - (paint.descent() + paint.ascent()) / 2
+        Canvas(bitmap).drawText(number.toString(), bitmap.width / 2f, centerY, paint)
+        return bitmap
+    }
+
+    /** Shows the title of the pin at [point] next to it, or hides the open one; `true` if a pin was hit. */
+    private fun onMapClick(map: MapLibreMap, point: LatLng): Boolean {
+        val screen = map.projection.toScreenLocation(point)
+        val radius = dp(PIN_TAP_RADIUS_DP).toFloat()
+        val hit = map.queryRenderedFeatures(
+            RectF(screen.x - radius, screen.y - radius, screen.x + radius, screen.y + radius), PIN_LAYER_ID,
         )
+            .mapNotNull { feature -> feature.getNumberProperty(PIN_INDEX_PROPERTY)?.toInt()?.let(pins::getOrNull) }
+            .filter { it.title != null }
+            // Several pins under the finger: the most prominent one.
+            .maxByOrNull { if (it.style == MapPin.Style.SECONDARY) -1 else it.style.ordinal }
+        labeledPin = if (hit == labeledPin) null else hit
+        style?.let(::applyPinLabel)
+        return hit != null
+    }
+
+    private fun applyPinLabel(style: Style) {
+        val pin = labeledPin
+        val features = if (pin == null) {
+            FeatureCollection.fromFeatures(emptyList())
+        } else {
+            style.removeImage(PIN_LABEL_IMAGE_ID)
+            style.addImage(PIN_LABEL_IMAGE_ID, labelBitmap(pin.title.orEmpty()))
+            FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(pin.position.longitude, pin.position.latitude)))
+        }
+        val source = style.getSourceAs<GeoJsonSource>(PIN_LABEL_SOURCE_ID)
+        if (source == null) {
+            style.addSource(GeoJsonSource(PIN_LABEL_SOURCE_ID, features))
+            style.addLayer(
+                SymbolLayer(PIN_LABEL_LAYER_ID, PIN_LABEL_SOURCE_ID).withProperties(
+                    PropertyFactory.iconImage(PIN_LABEL_IMAGE_ID),
+                    PropertyFactory.iconAnchor(Property.ICON_ANCHOR_LEFT),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                )
+            )
+        } else {
+            source.setGeoJson(features)
+        }
+        if (pin != null) {
+            // Right of the pin's head: (half pin width + gap, head centre above the tip), in dp.
+            val (width, headHeight) = when (pin.style) {
+                MapPin.Style.HIGHLIGHTED -> 36f to 29.4f
+                MapPin.Style.PLAIN -> 28f to 23f
+                MapPin.Style.SECONDARY -> 20f to 16.6f
+            }
+            style.getLayer(PIN_LABEL_LAYER_ID)?.setProperties(
+                PropertyFactory.iconOffset(arrayOf(width / 2 + 2f, -headHeight)),
+            )
+        }
+    }
+
+    /** Rounded white label with [text], like a map callout. */
+    private fun labelBitmap(text: String): Bitmap {
+        val metrics = resources.displayMetrics
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = LABEL_TEXT_COLOR
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, LABEL_TEXT_SP, metrics)
+        }
+        val shown = TextUtils.ellipsize(text, TextPaint(paint), dp(LABEL_MAX_WIDTH_DP).toFloat(), TextUtils.TruncateAt.END).toString()
+        val padX = dp(8).toFloat()
+        val padY = dp(5).toFloat()
+        val border = dp(1).toFloat()
+        val width = (paint.measureText(shown) + 2 * padX + 2 * border).toInt()
+        val height = (paint.fontMetrics.let { it.descent - it.ascent } + 2 * padY + 2 * border).toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { density = metrics.densityDpi }
+        val canvas = Canvas(bitmap)
+        val radius = dp(6).toFloat()
+        val box = RectF(border / 2, border / 2, width - border / 2, height - border / 2)
+        canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = LABEL_BORDER_COLOR
+            style = Paint.Style.STROKE
+            strokeWidth = border
+        })
+        canvas.drawText(shown, border + padX, border + padY - paint.fontMetrics.ascent, paint)
+        return bitmap
     }
 
     /**
@@ -370,7 +488,12 @@ class AppMapView @JvmOverloads constructor(
         style.addImage(id, drawable.toBitmap())
     }
 
-    private fun fitCameraTo(points: List<LatLng>) {
+    /**
+     * Stops following the user and moves the camera so that [points] and the user's position are
+     * visible. [followUser] resumes following.
+     */
+    fun fitCamera(points: List<LatLng>) {
+        if (points.isEmpty()) return
         val map = map ?: return
         // Otherwise the next location fix would pull the camera back to the user.
         activeLocationComponent()?.cameraMode = CameraMode.NONE
@@ -394,6 +517,7 @@ class AppMapView @JvmOverloads constructor(
 
     private fun configureMap(map: MapLibreMap) {
         this.map = map
+        map.addOnMapClickListener { point -> onMapClick(map, point) }
         positionAttributionButton(map)
         map.cameraPosition = CameraPosition.Builder()
             .target(MapConfig.DEFAULT_CENTER)
@@ -471,7 +595,19 @@ class AppMapView @JvmOverloads constructor(
 
         const val PIN_IMAGE_ID = "app-pin"
         const val PIN_HIGHLIGHTED_IMAGE_ID = "app-pin-highlighted"
-        const val PIN_HIGHLIGHTED_PROPERTY = "highlighted"
+        const val PIN_SECONDARY_IMAGE_ID = "app-pin-secondary"
+        const val PIN_NUMBER_IMAGE_PREFIX = "app-pin-number-"
+        const val PIN_ICON_PROPERTY = "icon"
+        const val PIN_SORT_PROPERTY = "sort"
+        const val PIN_INDEX_PROPERTY = "index"
+        const val PIN_LABEL_IMAGE_ID = "app-pin-label"
+        const val PIN_LABEL_SOURCE_ID = "app-pin-label"
+        const val PIN_LABEL_LAYER_ID = "app-pin-label-layer"
+        const val PIN_TAP_RADIUS_DP = 12
+        const val LABEL_TEXT_SP = 13f
+        const val LABEL_MAX_WIDTH_DP = 220
+        const val LABEL_TEXT_COLOR = 0xFF212121.toInt()
+        const val LABEL_BORDER_COLOR = 0x33000000
         const val PIN_SOURCE_ID = "app-pins"
         const val PIN_LAYER_ID = "app-pins-layer"
         const val ROUTE_SOURCE_ID = "app-route"

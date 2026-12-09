@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Highlighted map pin without a symbol (gold); AppMapView draws the stop number into its head. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="46dp"
+    android:viewportWidth="28"
+    android:viewportHeight="36">
+    <path
+        android:fillColor="#FFB300"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M14,35 C14,35 2,21.5 2,13 A12,12 0 0,1 26,13 C26,21.5 14,35 14,35 Z" />
+</vector>

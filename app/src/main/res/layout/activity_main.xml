@@ -168,14 +168,33 @@
     </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
-    <!-- Create route (placeholder) -->
-    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-        android:id="@+id/createRouteButton"
+    <!-- Bottom actions: create a route; send the shown route to the device (not implemented yet,
+         shown once a route exists). Bottom margin is extended by the system-bar insets in MainActivity. -->
+    <LinearLayout
+        android:id="@+id/bottomActions"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="24dp"
-        android:text="@string/create_route"
-        app:icon="@drawable/ic_route" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            android:id="@+id/createRouteButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/create_route"
+            app:icon="@drawable/ic_route" />
+
+        <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+            android:id="@+id/sendToDeviceButton"
+            style="@style/Widget.Material3.ExtendedFloatingActionButton.Icon.Secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:text="@string/send_to_device"
+            android:visibility="gone"
+            app:icon="@drawable/ic_send" />
+    </LinearLayout>
 
 </FrameLayout>

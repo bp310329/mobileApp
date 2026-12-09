@@ -60,6 +60,8 @@ class RouteViewModel : ViewModel() {
             val selectedRoute: Int = 0,
             val roadRoutes: List<RoadRouteState> = emptyList(),
             val showRoad: Boolean = true,
+            /** Route planning is over; [routes] stays empty when there was nothing to plan through. */
+            val planningFinished: Boolean = false,
         ) : PoiSearchState {
             val route: PlannedRoute? get() = routes.getOrNull(selectedRoute)
             val roadRoute: RoadRouteState? get() = roadRoutes.getOrNull(selectedRoute)
@@ -128,7 +130,10 @@ class RouteViewModel : ViewModel() {
 
             // The route visits the AI's picks (best first); without them, all found POIs (best class first).
             val ranked: List<Poi> = (selection as? PoiSelectionState.Selected)?.selection?.pois ?: result.pois
-            if (ranked.isEmpty()) return@launch
+            if (ranked.isEmpty()) {
+                _poiSearch.value = done.copy(selection = selection, planningFinished = true)
+                return@launch
+            }
             val routes = withContext(Dispatchers.Default) {
                 planner.planRoutes(latitude, longitude, ranked, settings.poiCount, settings.lengthKm.toDouble())
             }
@@ -140,6 +145,7 @@ class RouteViewModel : ViewModel() {
                 selection = selection,
                 routes = routes,
                 roadRoutes = routes.map { RoadRouteState.Loading },
+                planningFinished = true,
             )
             routeAlongRoads(routes, settings.vehicle.travelMode(), settings.scenicRoads)
         }

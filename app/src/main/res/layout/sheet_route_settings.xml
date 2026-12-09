@@ -163,5 +163,20 @@
             android:layout_marginTop="28dp"
             android:text="@string/route_generate"
             app:icon="@drawable/ic_route" />
+
+        <!-- Subtle developer option: full generation details instead of the clean route view. -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/debugModeSwitch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="12dp"
+            android:alpha="0.7"
+            android:minHeight="0dp"
+            android:scaleX="0.8"
+            android:scaleY="0.8"
+            android:text="@string/debug_mode_label"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>
