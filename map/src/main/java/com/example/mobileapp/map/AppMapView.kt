@@ -103,7 +103,6 @@ class AppMapView @JvmOverloads constructor(
     /** Route lines requested by the host; re-applied when the style (re)loads. */
     private var route: List<LatLng> = emptyList()
     private var alternativeRoutes: List<List<LatLng>> = emptyList()
-    private var routeDashed = true
 
     private val memoryCallbacks = object : ComponentCallbacks2 {
         override fun onTrimMemory(level: Int) {
@@ -225,11 +224,6 @@ class AppMapView @JvmOverloads constructor(
         mapView.onSaveInstanceState(outState)
     }
 
-    /** Runs [callback] once the underlying map is ready. */
-    fun getMapAsync(callback: (MapLibreMap) -> Unit) {
-        mapView.getMapAsync(callback)
-    }
-
     /**
      * Starts showing the user's real-time position (marker + camera follow).
      * The host must have obtained [LocationProvider.REQUIRED_PERMISSIONS] first.
@@ -270,28 +264,22 @@ class AppMapView @JvmOverloads constructor(
      * Shows a pin for each of [pins] (see [MapPin.Style]), replacing previously shown pins.
      * Tapping a pin with a title shows the title next to it; tapping elsewhere hides it.
      * An empty list removes all pins. Safe to call before the map/style has loaded.
-     *
-     * @param fitCamera when `true` (and there are pins), stops following the user and moves the
-     *   camera so that all pins and the user's position are visible. [followUser] resumes following.
      */
-    fun showPins(pins: List<MapPin>, fitCamera: Boolean = false) {
+    fun showPins(pins: List<MapPin>) {
         this.pins = pins
         // Keep the open label while its pin is still shown (e.g. on unrelated updates).
         labeledPin = labeledPin?.let { open -> pins.firstOrNull { it.position == open.position && it.title == open.title } }
         style?.let(::applyPins)
-        if (fitCamera && pins.isNotEmpty()) fitCamera(pins.map { it.position })
     }
 
     private fun applyPins(style: Style) {
-        addImageIfMissing(style, PIN_IMAGE_ID, R.drawable.map_pin)
-        addImageIfMissing(style, PIN_HIGHLIGHTED_IMAGE_ID, R.drawable.map_pin_highlighted)
         addImageIfMissing(style, PIN_SECONDARY_IMAGE_ID, R.drawable.map_pin_secondary)
         val features = FeatureCollection.fromFeatures(
             pins.mapIndexed { index, pin ->
                 Feature.fromGeometry(Point.fromLngLat(pin.position.longitude, pin.position.latitude)).apply {
                     addStringProperty(PIN_ICON_PROPERTY, pinImage(style, pin))
-                    // Higher keys are drawn on top: highlighted over plain over secondary.
-                    addNumberProperty(PIN_SORT_PROPERTY, pin.style.ordinal.let { if (pin.style == MapPin.Style.SECONDARY) -1 else it })
+                    // Higher keys are drawn on top: highlighted over secondary.
+                    addNumberProperty(PIN_SORT_PROPERTY, pin.style.prominence())
                     addNumberProperty(PIN_INDEX_PROPERTY, index)
                 }
             }
@@ -316,18 +304,19 @@ class AppMapView @JvmOverloads constructor(
 
     /** Image id for [pin], creating numbered pin images on first use. */
     private fun pinImage(style: Style, pin: MapPin): String = when (pin.style) {
-        MapPin.Style.PLAIN -> PIN_IMAGE_ID
         MapPin.Style.SECONDARY -> PIN_SECONDARY_IMAGE_ID
         MapPin.Style.HIGHLIGHTED -> {
-            val number = pin.number
-            if (number == null) {
-                PIN_HIGHLIGHTED_IMAGE_ID
-            } else {
-                val id = "$PIN_NUMBER_IMAGE_PREFIX$number"
-                if (style.getImage(id) == null) style.addImage(id, numberedPinBitmap(number))
-                id
-            }
+            val number = checkNotNull(pin.number)
+            val id = "$PIN_NUMBER_IMAGE_PREFIX$number"
+            if (style.getImage(id) == null) style.addImage(id, numberedPinBitmap(number))
+            id
         }
+    }
+
+    /** Draw and tap priority: higher wins. */
+    private fun MapPin.Style.prominence() = when (this) {
+        MapPin.Style.HIGHLIGHTED -> 1
+        MapPin.Style.SECONDARY -> 0
     }
 
     /** The gold pin with [number] in white in its head (the head's centre is at 13/36 of the height). */
@@ -354,7 +343,7 @@ class AppMapView @JvmOverloads constructor(
             .mapNotNull { feature -> feature.getNumberProperty(PIN_INDEX_PROPERTY)?.toInt()?.let(pins::getOrNull) }
             .filter { it.title != null }
             // Several pins under the finger: the most prominent one.
-            .maxByOrNull { if (it.style == MapPin.Style.SECONDARY) -1 else it.style.ordinal }
+            .maxByOrNull { it.style.prominence() }
         labeledPin = if (hit == labeledPin) null else hit
         style?.let(::applyPinLabel)
         return hit != null
@@ -387,7 +376,6 @@ class AppMapView @JvmOverloads constructor(
             // Right of the pin's head: (half pin width + gap, head centre above the tip), in dp.
             val (width, headHeight) = when (pin.style) {
                 MapPin.Style.HIGHLIGHTED -> 36f to 29.4f
-                MapPin.Style.PLAIN -> 28f to 23f
                 MapPin.Style.SECONDARY -> 20f to 16.6f
             }
             style.getLayer(PIN_LABEL_LAYER_ID)?.setProperties(
@@ -425,44 +413,33 @@ class AppMapView @JvmOverloads constructor(
     }
 
     /**
-     * Draws a line through [points] in the given order (pass the start again at the end for a
-     * closed loop), below the pins, replacing the previous line. [alternatives] (other routes the
-     * user can switch to) are drawn thinner and grey, below the main line. Empty lists remove them.
-     * [dashed] lines mark straight connections between stops; solid ones follow real roads.
-     * Safe to call before the map/style has loaded.
+     * Draws a line through [points] in the given order, below the pins, replacing the previous
+     * line. [alternatives] (other routes the user can switch to) are drawn thinner and grey, below
+     * the main line. Empty lists remove them. Safe to call before the map/style has loaded.
      */
-    fun showRoute(points: List<LatLng>, alternatives: List<List<LatLng>> = emptyList(), dashed: Boolean = true) {
+    fun showRoute(points: List<LatLng>, alternatives: List<List<LatLng>> = emptyList()) {
         route = points
         alternativeRoutes = alternatives
-        routeDashed = dashed
         style?.let(::applyRoute)
     }
 
     private fun applyRoute(style: Style) {
-        val dashes = arrayOf(2f, 1.5f)
-        // Added bottom-up below the pins: alternatives (solid, dashed), then main (solid, dashed).
+        // Added bottom-up below the pins: alternatives, then the main route.
         fun add(layer: LineLayer) =
             if (style.getLayer(PIN_LAYER_ID) != null) style.addLayerBelow(layer, PIN_LAYER_ID) else style.addLayer(layer)
-        fun lineLayer(id: String, source: String, color: Int, width: Float, dashed: Boolean) =
-            LineLayer(id, source).withProperties(
+        fun lineLayer(source: String, color: Int, width: Float) =
+            LineLayer("$source-layer", source).withProperties(
                 PropertyFactory.lineColor(color),
                 PropertyFactory.lineWidth(width),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            ).apply { if (dashed) setProperties(PropertyFactory.lineDasharray(dashes)) }
+            )
 
-        val none = emptyList<List<LatLng>>()
-        setLines(style, ALTERNATIVE_ROAD_SOURCE_ID, if (routeDashed) none else alternativeRoutes) {
-            add(lineLayer("$it-layer", it, ALTERNATIVE_ROUTE_COLOR, ALTERNATIVE_ROUTE_WIDTH_DP, dashed = false))
+        setLines(style, ALTERNATIVE_ROUTE_SOURCE_ID, alternativeRoutes) {
+            add(lineLayer(it, ALTERNATIVE_ROUTE_COLOR, ALTERNATIVE_ROUTE_WIDTH_DP))
         }
-        setLines(style, ALTERNATIVE_ROUTE_SOURCE_ID, if (routeDashed) alternativeRoutes else none) {
-            add(lineLayer("$it-layer", it, ALTERNATIVE_ROUTE_COLOR, ALTERNATIVE_ROUTE_WIDTH_DP, dashed = true))
-        }
-        setLines(style, ROAD_SOURCE_ID, if (routeDashed) none else listOf(route)) {
-            add(lineLayer("$it-layer", it, ROUTE_COLOR, ROUTE_WIDTH_DP, dashed = false))
-        }
-        setLines(style, ROUTE_SOURCE_ID, if (routeDashed) listOf(route) else none) {
-            add(lineLayer("$it-layer", it, ROUTE_COLOR, ROUTE_WIDTH_DP, dashed = true))
+        setLines(style, ROUTE_SOURCE_ID, listOf(route)) {
+            add(lineLayer(it, ROUTE_COLOR, ROUTE_WIDTH_DP))
         }
     }
 
@@ -593,8 +570,6 @@ class AppMapView @JvmOverloads constructor(
         const val COPYRIGHT_TEXT_COLOR = 0xFF333333.toInt()
         const val COPYRIGHT_BACKGROUND_COLOR = 0xB3FFFFFF.toInt()
 
-        const val PIN_IMAGE_ID = "app-pin"
-        const val PIN_HIGHLIGHTED_IMAGE_ID = "app-pin-highlighted"
         const val PIN_SECONDARY_IMAGE_ID = "app-pin-secondary"
         const val PIN_NUMBER_IMAGE_PREFIX = "app-pin-number-"
         const val PIN_ICON_PROPERTY = "icon"
@@ -611,11 +586,9 @@ class AppMapView @JvmOverloads constructor(
         const val PIN_SOURCE_ID = "app-pins"
         const val PIN_LAYER_ID = "app-pins-layer"
         const val ROUTE_SOURCE_ID = "app-route"
-        const val ROAD_SOURCE_ID = "app-route-road"
         const val ROUTE_COLOR = 0xFF1565C0.toInt()
         const val ROUTE_WIDTH_DP = 4f
         const val ALTERNATIVE_ROUTE_SOURCE_ID = "app-route-alternatives"
-        const val ALTERNATIVE_ROAD_SOURCE_ID = "app-route-alternatives-road"
         const val ALTERNATIVE_ROUTE_COLOR = 0xFF78909C.toInt()
         const val ALTERNATIVE_ROUTE_WIDTH_DP = 2.5f
         /** Margin around the pins when the camera is fitted to them; also clears the pin icon height. */

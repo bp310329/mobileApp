@@ -26,9 +26,6 @@ data class PoiSelection(
 ) {
     val closePairCount: Int = countClosePairs(pois, minDistanceKm)
 
-    /** 1-based rank of the POI among the picks, or `null` when it wasn't picked. */
-    fun rankOf(poi: Poi): Int? = pois.indexOfFirst { it.id == poi.id }.takeIf { it >= 0 }?.plus(1)
-
     companion object {
         fun countClosePairs(pois: List<Poi>, minDistanceKm: Double): Int {
             var count = 0

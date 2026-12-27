@@ -14,7 +14,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.launch
 
 /**
- * Normal mode: shows which step of route generation is running, without details. Closes itself
+ * Shows which step of route generation is running, without details. Closes itself
  * once a route along roads is ready; on failure shows a short message instead. "Cancel" stops
  * the generation.
  */

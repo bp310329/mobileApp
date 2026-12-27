@@ -1,15 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
     <color name="status_connected">#FF2E7D32</color>
     <color name="status_connecting">#FFF9A825</color>
     <color name="status_disconnected">#FFC62828</color>
-    <!-- POI class badges in the POI test list -->
-    <color name="poi_class_a">#FFC62828</color>
-    <color name="poi_class_b">#FF2E7D32</color>
-    <color name="poi_class_c">#FF1565C0</color>
-    <color name="poi_class_d">#FF757575</color>
     <!-- Same as the route line on the map (AppMapView.ROUTE_COLOR) -->
     <color name="route_line">#FF1565C0</color>
 </resources>

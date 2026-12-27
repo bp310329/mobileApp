@@ -55,17 +55,11 @@ class PoiSearcher(
     private val random: Random = Random.Default,
 ) {
 
-    /** Called before each POI query, e.g. to show progress. */
-    fun interface ProgressListener {
-        fun onProgress(stage: PoiSearchStage, recentered: Boolean)
-    }
-
     /** @throws PoiQueryException when a query fails. */
     suspend fun search(
         latitude: Double,
         longitude: Double,
         params: PoiSearchParams,
-        progress: ProgressListener = ProgressListener { _, _ -> },
     ): PoiSearchResult {
         val target = params.targetCount
         val known = LinkedHashMap<String, Poi>() // all POIs from finished stages
@@ -94,7 +88,6 @@ class PoiSearcher(
                 recentered = true
                 willRecenter = false
             }
-            progress.onProgress(stage, recentered)
 
             val needed = target - known.size
             val batch = source.findPois(

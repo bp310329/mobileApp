@@ -20,7 +20,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.launch
 
 /**
- * Normal mode: the stops of the chosen route in visiting order, each with its name and the AI's
+ * The stops of the chosen route in visiting order, each with its name and the AI's
  * short description of it. Follows route switches while open.
  */
 class RouteStopsSheet : BottomSheetDialogFragment(R.layout.sheet_route_stops) {

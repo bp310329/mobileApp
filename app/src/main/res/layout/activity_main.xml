@@ -29,7 +29,7 @@
         app:srcCompat="@drawable/outline_assistant_navigation_24"
         app:tint="?attr/colorPrimary" />
 
-    <!-- Reopens the POI list sheet; shown once a POI search has been started.
+    <!-- Opens the route stops sheet; shown once a route is ready.
          Stacked above the "My location" button, same style. -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/poiListButton"
@@ -47,7 +47,7 @@
         app:srcCompat="@drawable/ic_poi_list"
         app:tint="?attr/colorPrimary" />
 
-    <!-- Bluetooth connection status bar (placeholder button).
+    <!-- Bluetooth connection status bar; tapping it opens the device picker.
          Full width, square corners; extends under the system status bar
          (top padding is added from window insets in MainActivity). -->
     <LinearLayout
@@ -104,7 +104,7 @@
     </com.google.android.material.card.MaterialCardView>
 
     <!-- Planned route summary (stops, length) and route choice; shown under the status bar once a
-         route exists. Tapping it opens the POI list sheet. -->
+         route exists. Tapping it opens the route stops sheet. -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/routeInfoCard"
         android:layout_width="wrap_content"
@@ -153,17 +153,6 @@
                     app:singleLine="true"
                     app:singleSelection="true" />
             </HorizontalScrollView>
-
-            <!-- Straight lines between the stops vs. the route along real roads. -->
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/routeRoadSwitch"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="12dp"
-                android:checked="true"
-                android:text="@string/route_road_switch"
-                android:textAppearance="?attr/textAppearanceLabelLarge" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
     </LinearLayout>

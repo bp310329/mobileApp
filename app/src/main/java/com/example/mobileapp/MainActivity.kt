@@ -30,10 +30,8 @@ import com.example.mobileapp.map.MapPin
 import com.example.mobileapp.map.toUserLocation
 import com.example.mobileapp.poi.PlannedRoute
 import com.example.mobileapp.poi.RoadRoute
-import com.example.mobileapp.poi.PoiSearchResult
 import com.example.mobileapp.ui.bluetooth.BluetoothDevicesSheet
 import com.example.mobileapp.ui.bluetooth.BluetoothViewModel
-import com.example.mobileapp.ui.route.PoiListSheet
 import com.example.mobileapp.ui.route.RouteProgress
 import com.example.mobileapp.ui.route.RouteProgressSheet
 import com.example.mobileapp.ui.route.RouteSettings
@@ -45,17 +43,12 @@ import com.example.mobileapp.ui.route.roadReadyIndices
 import com.example.mobileapp.ui.route.roadRouteAt
 import com.example.mobileapp.ui.route.routeHeadline
 import com.example.mobileapp.ui.route.routeChoiceLabel
-import com.example.mobileapp.ui.route.routeSummary
-import com.example.mobileapp.ui.settings.DebugMode
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.maplibre.android.geometry.LatLng
 
@@ -106,7 +99,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
-        DebugMode.load(this)
 
         val statusBar = findViewById<MaterialCardView>(R.id.bluetoothStatusBar)
         val createRouteButton = findViewById<ExtendedFloatingActionButton>(R.id.createRouteButton)
@@ -134,9 +126,9 @@ class MainActivity : AppCompatActivity() {
             routeSettings = RouteSettings.fromBundle(result)
             generateRoute(routeSettings)
         }
-        poiListButton.setOnClickListener { showPoiList() }
+        poiListButton.setOnClickListener { showRouteStops() }
         val routeInfoCard = findViewById<View>(R.id.routeInfoCard)
-        routeInfoCard.setOnClickListener { showPoiList() }
+        routeInfoCard.setOnClickListener { showRouteStops() }
         val sendButton = findViewById<View>(R.id.sendToDeviceButton)
         sendButton.setOnClickListener { sendRouteToDevice() }
         observeSending(sendButton)
@@ -148,50 +140,14 @@ class MainActivity : AppCompatActivity() {
                 infoText = findViewById(R.id.routeInfoText),
                 choiceScroll = findViewById(R.id.routeChoiceScroll),
                 choiceGroup = findViewById(R.id.routeChoiceGroup),
-                roadSwitch = findViewById(R.id.routeRoadSwitch),
             )
         )
-        if (BuildConfig.DEBUG) enableDebugLocationOverride()
     }
 
-    /**
-     * Debug builds only: long-pressing the map lets you pretend you are at that point (for the map
-     * marker and route/POI search) or return to the real GPS position.
-     */
-    private fun enableDebugLocationOverride() {
-        mapView.getMapAsync { map ->
-            map.addOnMapLongClickListener { point ->
-                val locationProvider = mapView.locationProvider
-                val options = buildList {
-                    add(getString(R.string.debug_location_set_here))
-                    if (locationProvider.isLocationOverridden) add(getString(R.string.debug_location_use_real))
-                }
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.debug_location_title)
-                    .setItems(options.toTypedArray()) { _, which ->
-                        if (which == 0) {
-                            locationProvider.setLocationOverride(point.latitude, point.longitude)
-                        } else {
-                            locationProvider.clearLocationOverride()
-                        }
-                        // The marker moves via the location flow; bring the camera along.
-                        if (mapView.enableUserLocation()) mapView.followUser()
-                    }
-                    .show()
-                true
-            }
-        }
-    }
-
-    /**
-     * Opens the list sheet, unless it's already showing: in debug mode the POI search details and
-     * every found POI ([PoiListSheet]), otherwise the chosen route's stops ([RouteStopsSheet]).
-     */
-    private fun showPoiList() {
-        val debug = DebugMode.enabled.value
-        val tag = if (debug) PoiListSheet.TAG else RouteStopsSheet.TAG
-        if (supportFragmentManager.findFragmentByTag(tag) != null) return
-        (if (debug) PoiListSheet() else RouteStopsSheet()).show(supportFragmentManager, tag)
+    /** Opens the chosen route's stops ([RouteStopsSheet]), unless they're already showing. */
+    private fun showRouteStops() {
+        if (supportFragmentManager.findFragmentByTag(RouteStopsSheet.TAG) != null) return
+        RouteStopsSheet().show(supportFragmentManager, RouteStopsSheet.TAG)
     }
 
     /** Views that show the route generation result. */
@@ -202,19 +158,15 @@ class MainActivity : AppCompatActivity() {
         val infoText: TextView,
         val choiceScroll: View,
         val choiceGroup: ChipGroup,
-        val roadSwitch: MaterialSwitch,
     )
 
-    /** Search result whose pins the camera was last fitted to (debug mode). */
-    private var fittedResult: PoiSearchResult? = null
-    /** Routes the camera was last fitted to (normal mode). */
+    /** Routes the camera was last fitted to. */
     private var fittedRoutes: List<PlannedRoute>? = null
     /** What the route chips currently show: routes and the indices of those with a chip. */
     private var chipsShown: Pair<List<PlannedRoute>, List<Int>>? = null
 
-    /** Renders route generation on the map and the overlays, in debug or normal mode. */
+    /** Renders the generated routes on the map and the overlays. */
     private fun observeRoutes(views: RouteViews) {
-        views.roadSwitch.setOnCheckedChangeListener { _, checked -> routeViewModel.setShowRoad(checked) }
         views.choiceGroup.setOnCheckedStateChangeListener { group, checkedIds ->
             val index = checkedIds.firstOrNull()?.let { group.findViewById<View>(it)?.tag as? Int }
                 ?: return@setOnCheckedStateChangeListener
@@ -222,79 +174,17 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(routeViewModel.poiSearch, DebugMode.enabled, ::Pair).collect { (state, debug) ->
-                    if (debug) renderDebug(state, views) else renderNormal(state, views)
-                }
+                routeViewModel.poiSearch.collect { state -> renderRoutes(state, views) }
             }
         }
     }
 
     /**
-     * Debug mode, everything as during development: every found POI is pinned (AI picks and the
-     * route's stops highlighted), the route card shows full details with a switch between straight
-     * lines and real roads, and the list button opens the POI search details.
+     * Nothing until a route along roads is ready, then only routes along roads (the chosen one
+     * blue, the others grey), the chosen route's stops as numbered pins, other routes' stops as
+     * small grey pins, and a short summary with the route choice.
      */
-    private fun renderDebug(state: RouteViewModel.PoiSearchState, views: RouteViews) {
-        views.poiListButton.isVisible = state != RouteViewModel.PoiSearchState.Idle
-        val done = state as? RouteViewModel.PoiSearchState.Done
-        val route = done?.route
-        views.infoCard.isVisible = route != null
-        views.sendButton.isVisible = route != null
-        views.roadSwitch.isVisible = true
-        if (done != null && route != null) {
-            views.infoText.text = routeSummary(route, done.roadRoute, done.showRoad)
-            if (views.roadSwitch.isChecked != done.showRoad) views.roadSwitch.isChecked = done.showRoad
-        }
-        showRouteChoices(views, done, done?.routes?.indices?.toList().orEmpty()) { position, index ->
-            routeChoiceLabel(position, done!!.routes[index], done.roadRoutes.getOrNull(index), done.showRoad)
-        }
-
-        // Road shapes when asked for and available, otherwise straight lines.
-        val useRoad = done != null && done.showRoad && done.roadRouteAt(done.selectedRoute) != null
-        val lines = done?.routes.orEmpty().mapIndexed { index, planned ->
-            done?.roadRouteAt(index)?.takeIf { useRoad }?.let(::roadPoints) ?: loopPoints(planned)
-        }
-        mapView.showRoute(
-            lines.getOrNull(done?.selectedRoute ?: 0).orEmpty(),
-            alternatives = lines.filterIndexed { index, _ -> index != done?.selectedRoute },
-            dashed = !useRoad,
-        )
-
-        when (state) {
-            is RouteViewModel.PoiSearchState.Done -> {
-                // Fit the camera only for a fresh result, not when re-collecting it.
-                val isNew = state.result !== fittedResult
-                fittedResult = state.result
-                // AI picks, plus the route's stops (which differ when the AI step failed).
-                val picked = (state.selection as? RouteViewModel.PoiSelectionState.Selected)
-                    ?.selection?.pois.orEmpty().mapTo(HashSet()) { it.id }
-                route?.stops?.mapTo(picked) { it.id }
-                mapView.showPins(
-                    state.result.pois.map {
-                        MapPin(
-                            LatLng(it.latitude, it.longitude),
-                            style = if (it.id in picked) MapPin.Style.HIGHLIGHTED else MapPin.Style.PLAIN,
-                            title = it.name,
-                        )
-                    },
-                    fitCamera = isNew,
-                )
-            }
-            is RouteViewModel.PoiSearchState.Searching,
-            RouteViewModel.PoiSearchState.Idle -> {
-                fittedResult = null
-                mapView.showPins(emptyList())
-            }
-            is RouteViewModel.PoiSearchState.Failed -> Unit
-        }
-    }
-
-    /**
-     * Normal mode: nothing until a route along roads is ready, then only routes along roads (the
-     * chosen one blue, the others grey), the chosen route's stops as numbered pins, other routes'
-     * stops as small grey pins, and a short summary with the route choice.
-     */
-    private fun renderNormal(state: RouteViewModel.PoiSearchState, views: RouteViews) {
+    private fun renderRoutes(state: RouteViewModel.PoiSearchState, views: RouteViews) {
         val done = (state as? RouteViewModel.PoiSearchState.Done)?.takeIf { state.progress() == RouteProgress.Ready }
         val shown = done?.roadReadyIndices().orEmpty()
         if (done != null && done.selectedRoute !in shown) {
@@ -308,9 +198,8 @@ class MainActivity : AppCompatActivity() {
         views.poiListButton.isVisible = ready
         views.sendButton.isVisible = ready
         views.infoCard.isVisible = ready
-        views.roadSwitch.isVisible = false
         showRouteChoices(views, done, shown) { position, index ->
-            routeChoiceLabel(position, done!!.routes[index], done.roadRoutes[index], showRoad = true)
+            routeChoiceLabel(position, done!!.routes[index], done.roadRouteAt(index)!!)
         }
         if (done == null || route == null || road == null) {
             fittedRoutes = null
@@ -324,7 +213,6 @@ class MainActivity : AppCompatActivity() {
         mapView.showRoute(
             selectedLine,
             alternatives = shown.filter { it != done.selectedRoute }.mapNotNull { done.roadRouteAt(it)?.let(::roadPoints) },
-            dashed = false,
         )
         val selectedIds = route.stops.mapTo(HashSet()) { it.id }
         val otherStops = shown.filter { it != done.selectedRoute }
@@ -374,12 +262,6 @@ class MainActivity : AppCompatActivity() {
         if (group.checkedChipId != chip.id) group.check(chip.id)
     }
 
-    /** start → stops → start, for drawing a route as a closed loop. */
-    private fun loopPoints(route: PlannedRoute): List<LatLng> {
-        val start = LatLng(route.startLatitude, route.startLongitude)
-        return listOf(start) + route.stops.map { LatLng(it.latitude, it.longitude) } + start
-    }
-
     private fun roadPoints(road: RoadRoute) = road.points.map { (lat, lon) -> LatLng(lat, lon) }
 
     private fun openRouteSettings() {
@@ -389,7 +271,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Generates routes around the user: POI search, AI pick, route planning and road routing run in
-     * [RouteViewModel]. Debug mode opens the detailed POI list, normal mode a simple progress sheet.
+     * [RouteViewModel], while a progress sheet shows the current step.
      */
     private fun generateRoute(settings: RouteSettings) {
         val locationProvider = mapView.locationProvider
@@ -406,10 +288,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             routeViewModel.searchPois(settings, location.latitude, location.longitude)
-            if (DebugMode.enabled.value) {
-                // Search progress and every found POI.
-                showPoiList()
-            } else if (supportFragmentManager.findFragmentByTag(RouteProgressSheet.TAG) == null) {
+            if (supportFragmentManager.findFragmentByTag(RouteProgressSheet.TAG) == null) {
                 RouteProgressSheet().show(supportFragmentManager, RouteProgressSheet.TAG)
             }
         }

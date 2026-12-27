@@ -10,8 +10,6 @@ import com.example.mobileapp.poi.PlannedRoute
 import com.example.mobileapp.poi.Poi
 import com.example.mobileapp.poi.PoiQueryException
 import com.example.mobileapp.poi.PoiSearchParams
-import com.example.mobileapp.poi.PoiSearchResult
-import com.example.mobileapp.poi.PoiSearchStage
 import com.example.mobileapp.poi.PoiSearcher
 import com.example.mobileapp.poi.PoiSelection
 import com.example.mobileapp.poi.PoiSelectionException
@@ -43,46 +41,40 @@ class RouteViewModel : ViewModel() {
 
     sealed interface PoiSearchState {
         data object Idle : PoiSearchState
-        data class Searching(val params: PoiSearchParams, val stage: PoiSearchStage?, val recentered: Boolean) :
-            PoiSearchState
+        data object Searching : PoiSearchState
         /**
          * The search finished; [selection] tracks the AI pick that follows it. [routes] are the
          * planned loops once the pick is over (empty before that), best first; [route] is the one
          * the user chose ([selectedRoute]). [roadRoutes] are the same routes along real roads (same
-         * order, filled in once routing finishes); [showRoad] says which of the two is displayed.
-         * [settings] are the preferences the routes were generated with.
+         * order, filled in once routing finishes). [settings] are the preferences the routes were
+         * generated with.
          */
         data class Done(
             val settings: RouteSettings,
-            val result: PoiSearchResult,
-            val originLatitude: Double,
-            val originLongitude: Double,
             val selection: PoiSelectionState,
             val routes: List<PlannedRoute> = emptyList(),
             val selectedRoute: Int = 0,
             val roadRoutes: List<RoadRouteState> = emptyList(),
-            val showRoad: Boolean = true,
             /** Route planning is over; [routes] stays empty when there was nothing to plan through. */
             val planningFinished: Boolean = false,
         ) : PoiSearchState {
             val route: PlannedRoute? get() = routes.getOrNull(selectedRoute)
-            val roadRoute: RoadRouteState? get() = roadRoutes.getOrNull(selectedRoute)
         }
-        data class Failed(val message: String?) : PoiSearchState
+        data object Failed : PoiSearchState
     }
 
     sealed interface PoiSelectionState {
-        data class Selecting(val count: Int) : PoiSelectionState
+        data object Selecting : PoiSelectionState
         data class Selected(val selection: PoiSelection) : PoiSelectionState
-        /** Not more candidates than [count] were found, so there's nothing to choose from. */
-        data class Skipped(val count: Int) : PoiSelectionState
-        data class Failed(val message: String?) : PoiSelectionState
+        /** Not more candidates than requested were found, so there's nothing to choose from. */
+        data object Skipped : PoiSelectionState
+        data object Failed : PoiSelectionState
     }
 
     sealed interface RoadRouteState {
         data object Loading : RoadRouteState
         data class Ready(val route: RoadRoute) : RoadRouteState
-        data class Failed(val message: String?) : RoadRouteState
+        data object Failed : RoadRouteState
     }
 
     private val searcher = PoiSearcher(QleverPoiSource())
@@ -98,25 +90,23 @@ class RouteViewModel : ViewModel() {
     fun searchPois(settings: RouteSettings, latitude: Double, longitude: Double) {
         searchJob?.cancel()
         val params = PoiSearchParams.from(settings.lengthKm, settings.poiCount)
-        _poiSearch.value = PoiSearchState.Searching(params, stage = null, recentered = false)
+        _poiSearch.value = PoiSearchState.Searching
         searchJob = viewModelScope.launch {
             val result = try {
-                searcher.search(latitude, longitude, params) { stage, recentered ->
-                    _poiSearch.value = PoiSearchState.Searching(params, stage, recentered)
-                }
+                searcher.search(latitude, longitude, params)
             } catch (e: PoiQueryException) {
                 Log.w(TAG, "POI search failed", e)
-                _poiSearch.value = PoiSearchState.Failed(e.message)
+                _poiSearch.value = PoiSearchState.Failed
                 return@launch
             }
             Log.d(TAG, "POI search for $settings: ${result.pois.size}/${params.targetCount}, " +
                 "stage ${result.stage.number}, recentered ${result.recentered}, ${result.requestCount} queries")
 
             val count = params.selectionCount
-            val done = PoiSearchState.Done(settings, result, latitude, longitude, PoiSelectionState.Selecting(count))
+            val done = PoiSearchState.Done(settings, PoiSelectionState.Selecting)
             _poiSearch.value = done
             val selection = if (result.pois.size <= count) {
-                PoiSelectionState.Skipped(count)
+                PoiSelectionState.Skipped
             } else {
                 try {
                     val selection = selector.select(result.pois, count, params.minPoiSpacingKm, latitude, longitude)
@@ -125,7 +115,7 @@ class RouteViewModel : ViewModel() {
                     PoiSelectionState.Selected(selection)
                 } catch (e: PoiSelectionException) {
                     Log.w(TAG, "AI POI selection failed", e)
-                    PoiSelectionState.Failed(e.message)
+                    PoiSelectionState.Failed
                 }
             }
             _poiSearch.value = done.copy(selection = selection)
@@ -169,7 +159,7 @@ class RouteViewModel : ViewModel() {
                     RoadRouteState.Ready(road)
                 } catch (e: RoutingException) {
                     Log.w(TAG, "Road routing failed for route ${index + 1}", e)
-                    RoadRouteState.Failed(e.message)
+                    RoadRouteState.Failed
                 }
                 _poiSearch.update { state ->
                     if (state is PoiSearchState.Done && state.routes === routes) {
@@ -180,11 +170,6 @@ class RouteViewModel : ViewModel() {
                 }
             }
         }
-    }
-
-    /** Shows the routes along real roads (`true`) or as straight lines between the stops. */
-    fun setShowRoad(show: Boolean) {
-        _poiSearch.update { state -> if (state is PoiSearchState.Done) state.copy(showRoad = show) else state }
     }
 
     /** Makes the [index]-th planned route the current one. */

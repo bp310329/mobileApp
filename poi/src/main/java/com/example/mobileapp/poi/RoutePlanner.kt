@@ -24,9 +24,6 @@ data class PlannedRoute(
 ) {
     /** Relative difference between [estimatedRoadKm] and [targetRoadKm], e.g. -0.04 = 4 % short. */
     val lengthDeviation: Double get() = (estimatedRoadKm - targetRoadKm) / targetRoadKm
-
-    /** 1-based position of the POI on the route, or `null` when it isn't a stop. */
-    fun stopNumberOf(poi: Poi): Int? = stops.indexOfFirst { it.id == poi.id }.takeIf { it >= 0 }?.plus(1)
 }
 
 /**
