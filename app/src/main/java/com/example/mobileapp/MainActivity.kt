@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.mobileapp.bluetooth.BluetoothAccess
 import com.example.mobileapp.bluetooth.BluetoothConnectionManager
+import com.example.mobileapp.device.RouteMessage
 import com.example.mobileapp.map.AppMapView
 import com.example.mobileapp.map.LocationProvider
 import com.example.mobileapp.map.MapPin
@@ -136,8 +137,9 @@ class MainActivity : AppCompatActivity() {
         poiListButton.setOnClickListener { showPoiList() }
         val routeInfoCard = findViewById<View>(R.id.routeInfoCard)
         routeInfoCard.setOnClickListener { showPoiList() }
-        // Placeholder: sending routes to the device isn't implemented yet.
         val sendButton = findViewById<View>(R.id.sendToDeviceButton)
+        sendButton.setOnClickListener { sendRouteToDevice() }
+        observeSending(sendButton)
         observeRoutes(
             RouteViews(
                 poiListButton = poiListButton,
@@ -409,6 +411,39 @@ class MainActivity : AppCompatActivity() {
                 showPoiList()
             } else if (supportFragmentManager.findFragmentByTag(RouteProgressSheet.TAG) == null) {
                 RouteProgressSheet().show(supportFragmentManager, RouteProgressSheet.TAG)
+            }
+        }
+    }
+
+    /**
+     * Sends the chosen route (its stops in order, vehicle and scenic-roads preference) to the
+     * connected device. Without a connection, opens the device picker instead.
+     */
+    private fun sendRouteToDevice() {
+        val done = routeViewModel.poiSearch.value as? RouteViewModel.PoiSearchState.Done
+        val route = done?.route ?: return
+        if (bluetoothViewModel.connectionState.value !is BluetoothConnectionManager.State.Connected) {
+            Toast.makeText(this, R.string.send_connect_first, Toast.LENGTH_SHORT).show()
+            openBluetoothDevices()
+            return
+        }
+        bluetoothViewModel.send(RouteMessage.encode(route, done.settings))
+    }
+
+    /** Disables the send button while sending and reports each send's outcome. */
+    private fun observeSending(sendButton: View) {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { bluetoothViewModel.isSending.collect { sendButton.isEnabled = !it } }
+                launch {
+                    bluetoothViewModel.sendResults.collect { sent ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (sent) R.string.send_success else R.string.send_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
             }
         }
     }

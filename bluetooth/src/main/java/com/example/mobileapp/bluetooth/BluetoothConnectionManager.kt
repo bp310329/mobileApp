@@ -8,13 +8,12 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
@@ -22,6 +21,9 @@ import java.util.UUID
 /**
  * Holds at most one classic Bluetooth connection over the Serial Port Profile (RFCOMM), the
  * profile used by serial modules such as HC-05 or an ESP32 running BluetoothSerial.
+ *
+ * The connection is send-only: anything the device sends back is discarded, and the socket is
+ * read only to notice when the link drops.
  *
  * Work runs in [scope]; the owner must call [disconnect] when it no longer needs the connection.
  */
@@ -39,15 +41,13 @@ class BluetoothConnectionManager(context: Context, private val scope: CoroutineS
     private val _state = MutableStateFlow<State>(State.Disconnected)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private val _incoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
-    /** Raw bytes received from the connected device. */
-    val incoming: SharedFlow<ByteArray> = _incoming.asSharedFlow()
-
     private val lock = Any()
     /** Bumped on every connect/disconnect so a superseded attempt can't overwrite [state]. */
     private var generation = 0
     private var socket: BluetoothSocket? = null
     private var job: Job? = null
+    /** Keeps concurrent [send] calls from interleaving their bytes on the socket. */
+    private val writeLock = Mutex()
 
     /** Connects to [device], dropping any current connection first. Progress is in [state]. */
     @SuppressLint("MissingPermission") // checked via BluetoothAccess.hasPermissions
@@ -76,7 +76,7 @@ class BluetoothConnectionManager(context: Context, private val scope: CoroutineS
             }
 
             update(gen, State.Connected(device.copy(isPaired = true)))
-            readUntilClosed(connected)
+            drainUntilClosed(connected)
             // The remote side closed the connection or the link was lost.
             update(gen, State.Disconnected)
             release(gen)
@@ -93,18 +93,28 @@ class BluetoothConnectionManager(context: Context, private val scope: CoroutineS
         }
     }
 
-    /** Writes [data] to the connected device; returns false when not connected or on I/O error. */
-    suspend fun send(data: ByteArray): Boolean = withContext(Dispatchers.IO) {
-        val current = synchronized(lock) { socket?.takeIf { _state.value is State.Connected } }
-            ?: return@withContext false
-        try {
-            current.outputStream.apply {
-                write(data)
-                flush()
+    /**
+     * Writes [data] to the connected device. Returns false when not connected or on an I/O error;
+     * a failed write closes the connection, since the link is then no longer usable.
+     */
+    suspend fun send(data: ByteArray): Boolean = writeLock.withLock {
+        withContext(Dispatchers.IO) {
+            val (gen, current) = synchronized(lock) {
+                val s = socket?.takeIf { _state.value is State.Connected } ?: return@withContext false
+                generation to s
             }
-            true
-        } catch (_: IOException) {
-            false
+            try {
+                current.outputStream.apply {
+                    write(data)
+                    flush()
+                }
+                true
+            } catch (e: IOException) {
+                Log.w(TAG, "Sending ${data.size} bytes failed", e)
+                update(gen, State.Disconnected)
+                release(gen)
+                false
+            }
         }
     }
 
@@ -144,15 +154,12 @@ class BluetoothConnectionManager(context: Context, private val scope: CoroutineS
 
     private fun isCurrent(gen: Int) = synchronized(lock) { gen == generation }
 
-    private fun readUntilClosed(socket: BluetoothSocket) {
+    /** Blocks until the link closes, discarding whatever the device sends. */
+    private fun drainUntilClosed(socket: BluetoothSocket) {
         val buffer = ByteArray(1024)
         try {
             val input = socket.inputStream
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (count > 0) _incoming.tryEmit(buffer.copyOf(count))
-            }
+            while (input.read(buffer) >= 0) Unit
         } catch (_: IOException) {
             // Socket closed locally or connection lost.
         }

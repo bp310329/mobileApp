@@ -168,8 +168,8 @@
     </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
-    <!-- Bottom actions: create a route; send the shown route to the device (not implemented yet,
-         shown once a route exists). Bottom margin is extended by the system-bar insets in MainActivity. -->
+    <!-- Bottom actions: create a route; send the shown route to the connected device (shown once
+         a route exists). Bottom margin is extended by the system-bar insets in MainActivity. -->
     <LinearLayout
         android:id="@+id/bottomActions"
         android:layout_width="wrap_content"

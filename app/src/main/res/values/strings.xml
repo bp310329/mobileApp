@@ -90,5 +90,8 @@
     <string name="route_headline_single">%1$s · %2$s km · %3$s</string>
     <string name="route_stops_title">Route stops</string>
     <string name="send_to_device">Send to device</string>
+    <string name="send_connect_first">Connect to a device first.</string>
+    <string name="send_success">Route sent to the device.</string>
+    <string name="send_failed">Couldn\'t send the route. Check the connection and try again.</string>
     <string name="debug_mode_label">Debug mode</string>
 </resources>

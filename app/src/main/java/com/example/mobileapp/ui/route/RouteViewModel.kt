@@ -50,8 +50,10 @@ class RouteViewModel : ViewModel() {
          * planned loops once the pick is over (empty before that), best first; [route] is the one
          * the user chose ([selectedRoute]). [roadRoutes] are the same routes along real roads (same
          * order, filled in once routing finishes); [showRoad] says which of the two is displayed.
+         * [settings] are the preferences the routes were generated with.
          */
         data class Done(
+            val settings: RouteSettings,
             val result: PoiSearchResult,
             val originLatitude: Double,
             val originLongitude: Double,
@@ -111,7 +113,7 @@ class RouteViewModel : ViewModel() {
                 "stage ${result.stage.number}, recentered ${result.recentered}, ${result.requestCount} queries")
 
             val count = params.selectionCount
-            val done = PoiSearchState.Done(result, latitude, longitude, PoiSelectionState.Selecting(count))
+            val done = PoiSearchState.Done(settings, result, latitude, longitude, PoiSelectionState.Selecting(count))
             _poiSearch.value = done
             val selection = if (result.pois.size <= count) {
                 PoiSelectionState.Skipped(count)

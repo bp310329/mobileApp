@@ -8,10 +8,13 @@ import com.example.mobileapp.bluetooth.BluetoothDeviceInfo
 import com.example.mobileapp.bluetooth.BluetoothScanner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -34,6 +37,31 @@ class BluetoothViewModel(application: Application) : AndroidViewModel(applicatio
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private var scanJob: Job? = null
+
+    private val _isSending = MutableStateFlow(false)
+    /** A [send] is in progress. */
+    val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
+
+    private val _sendResults = Channel<Boolean>(Channel.BUFFERED)
+    /** Outcome of each [send] (true = delivered to the socket), each delivered once. */
+    val sendResults: Flow<Boolean> = _sendResults.receiveAsFlow()
+
+    /**
+     * Sends [data] to the connected device. Runs in the ViewModel, so a rotation doesn't cut it
+     * short. Ignored while another send is in progress.
+     */
+    fun send(data: ByteArray) {
+        if (_isSending.value) return
+        _isSending.value = true
+        viewModelScope.launch {
+            val sent = try {
+                connection.send(data)
+            } finally {
+                _isSending.value = false
+            }
+            _sendResults.trySend(sent)
+        }
+    }
 
     fun startScan() {
         scanJob?.cancel()
